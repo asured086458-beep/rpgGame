@@ -1,3 +1,4 @@
+import { haptics } from '../audio/haptics';
 import { sfx } from '../audio/sfx';
 import { EQUIP_ORDER, EQUIP_SETS, EQUIPMENTS, MATERIAL_ORDER, MATERIALS } from '../config/equipments';
 import { HEROES, SKILL_CARDS } from '../config/heroes';
@@ -16,6 +17,15 @@ import {
   PromotionId,
   TowerId,
 } from '../types';
+import {
+  addCorpse,
+  addDamageNumber,
+  HURT_FLASH_REST,
+  HURT_FLASH_TIME,
+  triggerHitStop,
+  updateFeedback,
+} from './feedback';
+import { getGuidedTower, noteGuideAction, startGuide, updateGuide } from './guide';
 import { LayoutMetrics } from './layout';
 import {
   EnemyUnit,
@@ -234,6 +244,7 @@ interface SpawnProjectileOpts {
   applyStun?: number;
   applyVuln?: number;
   fromHero?: boolean;
+  crit?: boolean;
 }
 
 function spawnProjectile(state: RuntimeState, opts: SpawnProjectileOpts): void {
@@ -271,6 +282,7 @@ function spawnProjectile(state: RuntimeState, opts: SpawnProjectileOpts): void {
     applyStun: opts.applyStun || 0,
     applyVuln: opts.applyVuln || 0,
     fromHero: !!opts.fromHero,
+    crit: !!opts.crit,
   });
 }
 
@@ -297,6 +309,10 @@ function createInitialHero(heroId: HeroId, L: LayoutMetrics): HeroRuntime {
     laneBuffTimer: 0,
     recoil: 0,
     hurtFlash: 0,
+    facing: 1,
+    walkPhase: 0,
+    runTimer: 0,
+    lastX: L.laneCenters[1],
     level: 1,
     exp: 0,
     expToNext: expRequiredForLevel(1),
@@ -315,7 +331,6 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     modalGuard: 0,
     restartGuard: 0,
     adStartedAt: null,
-    muted: save.settings.muted,
     speedMult: save.settings.speedMult,
     endlessMode: rules.endless > 0,
     trialHeroId: null,
@@ -323,6 +338,8 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     elapsed: 0,
     matchTimer: 0,
     shake: 0,
+    hitStop: 0,
+    guide: null,
 
     wave: 1,
     subPhase: 'prep',
@@ -347,6 +364,8 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     arcs: [],
     particles: [],
     floaters: [],
+    damageNumbers: [],
+    corpses: [],
 
     cardStacks: {},
     pendingLevelUps: 0,
@@ -507,6 +526,7 @@ export function startNewMatch(
   state.elapsed = 0;
   state.matchTimer = state.rules.duration > 0 ? state.rules.duration : 0;
   state.shake = 0;
+  state.hitStop = 0;
 
   state.wave = 1;
   state.subPhase = 'prep';
@@ -531,6 +551,8 @@ export function startNewMatch(
   state.arcs = [];
   state.particles = [];
   state.floaters = [];
+  state.damageNumbers = [];
+  state.corpses = [];
 
   state.cardStacks = {};
   state.pendingLevelUps = 0;
@@ -569,12 +591,17 @@ export function startNewMatch(
   state.settlement = null;
 
   recalcHeroStats(state, 1);
-  showToast(
-    state,
-    state.endlessMode
-      ? '无尽冲榜开启：坚守更多波次！'
-      : `守卫蜀道 · 难${state.save.selectedDiff}：召唤合成防御塔，拖动英雄换道堵漏！`,
-  );
+  startGuide(state);
+  state.toastTimer = 0;
+  // The tutorial has its own instructions
+  if (!state.guide) {
+    showToast(
+      state,
+      state.endlessMode
+        ? '无尽冲榜开启：坚守更多波次！'
+        : `守卫蜀道 · 难${state.save.selectedDiff}：召唤合成防御塔，拖动英雄换道堵漏！`,
+    );
+  }
   if (emitPhase) emitPhase();
 }
 
@@ -606,9 +633,10 @@ export function summonRandomTower(state: RuntimeState, L: LayoutMetrics, free = 
     return scoreA - scoreB || Math.random() - 0.5;
   });
   const slotIndex = emptyIndices[0];
-  const towerId = TOWER_ORDER[Math.floor(Math.random() * TOWER_ORDER.length)];
+  const guidedTower = getGuidedTower(state);
+  const towerId = guidedTower || TOWER_ORDER[Math.floor(Math.random() * TOWER_ORDER.length)];
   const luckyChance = getTalentLevel(state, 't_lucky') * 0.05;
-  const star = Math.random() < luckyChance ? 2 : 1;
+  const star = !guidedTower && Math.random() < luckyChance ? 2 : 1;
 
   state.towers[slotIndex] = {
     uid: allocUid(),
@@ -636,6 +664,7 @@ export function summonRandomTower(state: RuntimeState, L: LayoutMetrics, free = 
     );
   }
   sfx.play('summon');
+  noteGuideAction(state, 'summon');
   return true;
 }
 
@@ -680,6 +709,8 @@ export function mergeOrSwapTowers(
       );
     }
     sfx.play('merge');
+    haptics.pulse('light');
+    noteGuideAction(state, 'merge');
     return true;
   }
 
@@ -742,10 +773,12 @@ export function switchHeroLane(state: RuntimeState, targetLane: number, L: Layou
       if (e.lane !== clamped) e.blockedByHero = false;
     }
     sfx.play('tap');
+    noteGuideAction(state, 'lane');
   }
-  if (!state.drag || state.drag.kind !== 'hero') {
-    state.hero.x = L.laneCenters[clamped];
-  }
+  // The hero runs over (see updateHeroAndChallenge) and faces the new lane; blocking already
+  // follows hero.lane, so the run costs nothing in combat
+  const dx = L.laneCenters[clamped] - state.hero.x;
+  if (Math.abs(dx) > 1) state.hero.facing = dx > 0 ? 1 : -1;
 }
 
 export function getCraftableEquips(state: RuntimeState): EquipId[] {
@@ -886,8 +919,12 @@ export function triggerHeroUltimate(state: RuntimeState, L: LayoutMetrics): bool
   const hero = state.hero;
   if (hero.respawnTimer > 0 || hero.ultEnergy < hero.ultMax) return false;
   hero.ultEnergy = 0;
-  state.shake = 0.3;
+  // Longer attack pose than an ordinary hit
+  hero.recoil = 2;
+  triggerHitStop(state, 0.1, 0.3);
   sfx.play('ult');
+  haptics.pulse('medium');
+  noteGuideAction(state, 'ult');
 
   const codex = getCodexBonus(state);
   const ultDmgMult =
@@ -1102,7 +1139,7 @@ function spawnEnemyFromItem(state: RuntimeState, item: SpawnQueueItem, L: Layout
     poisonTimer: 0,
     vulnTimer: 0,
     vulnBonus: 0,
-    hurtFlash: 0,
+    hurtFlash: HURT_FLASH_REST,
     wobble: Math.random() * 6.28,
     walkPhase: Math.random() * 4,
     isMoving: true,
@@ -1121,9 +1158,13 @@ function applyDamageToEnemy(
   damageType: DamageType,
   L: LayoutMetrics,
   fromHero = false,
+  crit = false,
 ): void {
   if (enemy.hp <= 0) return;
   let dmg = rawDmg;
+  const resisted =
+    (damageType === 'physical' && enemy.affixes.includes('phys_immune')) ||
+    (damageType === 'magic' && enemy.affixes.includes('magic_immune'));
 
   // 词缀物免/魔免判定
   if (damageType === 'physical' && enemy.affixes.includes('phys_immune')) {
@@ -1172,6 +1213,9 @@ function applyDamageToEnemy(
   }
 
   dmg = Math.max(1, Math.round(dmg));
+  const headY = enemy.y - (enemy.isBoss ? 34 : enemy.isElite ? 26 : 18);
+  addDamageNumber(state, enemy.uid, enemy.x, headY, dmg, { crit, fromHero, resisted });
+  if (crit) sfx.play('crit');
 
   if (enemy.shield > 0) {
     const absorbed = Math.min(enemy.shield, dmg);
@@ -1181,7 +1225,7 @@ function applyDamageToEnemy(
   if (dmg > 0) {
     enemy.hp -= dmg;
   }
-  enemy.hurtFlash = 0.14;
+  if (enemy.hurtFlash <= HURT_FLASH_REST) enemy.hurtFlash = HURT_FLASH_TIME;
 
   // 毒影刺客斩杀判定
   if (
@@ -1205,6 +1249,12 @@ function applyDamageToEnemy(
   }
 }
 
+function celebrateBossKill(state: RuntimeState): void {
+  triggerHitStop(state, 0.18, 0.4);
+  sfx.play('cannon');
+  haptics.pulse('heavy');
+}
+
 function handleEnemyDeath(
   state: RuntimeState,
   enemy: EnemyUnit,
@@ -1219,6 +1269,8 @@ function handleEnemyDeath(
   state.hero.ultEnergy = Math.min(state.hero.ultMax, state.hero.ultEnergy + ultBonus);
 
   addParticles(state, enemy.x, enemy.y, enemy.isElite ? PALETTE.gold : PALETTE.woodLight, enemy.isElite ? 16 : 7);
+  addCorpse(state, enemy);
+  if (enemy.isBoss) celebrateBossKill(state);
 
   if (enemy.isElite) {
     let extraGold = 0;
@@ -1299,7 +1351,7 @@ function handleEnemyDeath(
         poisonTimer: 0,
         vulnTimer: 0,
         vulnBonus: 0,
-        hurtFlash: 0,
+        hurtFlash: HURT_FLASH_REST,
         wobble: Math.random() * 6,
         walkPhase: Math.random() * 4,
         isMoving: true,
@@ -1313,7 +1365,15 @@ function handleEnemyDeath(
   }
 }
 
-function damageChallengeBoss(state: RuntimeState, rawDmg: number, L: LayoutMetrics): void {
+/** The duel boss is no EnemyUnit; its damage numbers use an id that allocUid never returns. */
+const DUEL_BOSS_UID = -1;
+
+function damageChallengeBoss(
+  state: RuntimeState,
+  rawDmg: number,
+  L: LayoutMetrics,
+  crit = false,
+): void {
   if (!state.challenge.active) return;
   const trialMult =
     1 +
@@ -1322,7 +1382,10 @@ function damageChallengeBoss(state: RuntimeState, rawDmg: number, L: LayoutMetri
     (hasEquip(state, 'fengyu_boots') ? 0.22 : 0);
   const dmg = Math.max(1, Math.round(rawDmg * trialMult));
   state.challenge.bossHp -= dmg;
-  state.challenge.bossHurtFlash = 0.14;
+  state.challenge.bossHurtFlash = HURT_FLASH_TIME;
+  const box = L.challengeBox;
+  addDamageNumber(state, DUEL_BOSS_UID, box.x + box.w - 48, box.y + 32, dmg, { crit, fromHero: true });
+  if (crit) sfx.play('crit');
   state.hero.ultEnergy = Math.min(state.hero.ultMax, state.hero.ultEnergy + 5);
 
   if (state.challenge.bossHp <= 0) {
@@ -1362,6 +1425,7 @@ function damageChallengeBoss(state: RuntimeState, rawDmg: number, L: LayoutMetri
       24,
       140,
     );
+    celebrateBossKill(state);
     sfx.play('promote');
     showToast(
       state,
@@ -1534,8 +1598,15 @@ export function updateSimulation(
     state.effects[i].age += rawDt;
     if (state.effects[i].age >= state.effects[i].life) state.effects.splice(i, 1);
   }
+  updateFeedback(state, rawDt);
 
   if (state.phase !== 'playing' || state.adStartedAt !== null) return;
+
+  // Hit stop: every combat clock waits, so it changes the feel but not the balance
+  if (state.hitStop > 0) {
+    state.hitStop = Math.max(0, state.hitStop - rawDt);
+    return;
+  }
 
   // 若无拖拽操作且有待结算的10级流派觉醒或升级三选一，自动弹出卡片选择并安全暂停战斗
   if (state.battleModal === 'none' && !state.drag) {
@@ -1567,10 +1638,11 @@ export function updateSimulation(
 
   const dt = rawDt * state.speedMult;
   state.elapsed += dt;
+  const holdPrep = updateGuide(state, rawDt);
 
   // 1. 波次备战与刷怪队列
   if (state.subPhase === 'prep') {
-    state.prepTimer -= dt;
+    if (!holdPrep) state.prepTimer -= dt;
     if (state.prepTimer <= 0) {
       beginWaveCombat(state, false, L);
     }
@@ -1599,9 +1671,11 @@ export function updateSimulation(
   updateEnemies(state, dt, L, emitPhase);
 
   // 6. 检查本波肃清 (a wave is never cleared while the gate is down and waiting for a revive)
+  // or while a boss kill is still frozen on screen
   if (
     state.phase === 'playing' &&
     state.gateHp > 0 &&
+    state.hitStop <= 0 &&
     state.subPhase === 'combat' &&
     state.spawnQueue.length === 0 &&
     state.enemies.length === 0
@@ -1624,6 +1698,17 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
     if (Math.abs(dx) <= moveSpeed * dt) hero.x = targetX;
     else hero.x += Math.sign(dx) * moveSpeed * dt;
   }
+
+  // Running animation, both for lane changes and while the hero is dragged
+  const moved = hero.x - hero.lastX;
+  hero.lastX = hero.x;
+  if (Math.abs(moved) > 0.6) {
+    hero.runTimer = 0.12;
+    hero.facing = moved > 0 ? 1 : -1;
+  } else if (hero.runTimer > 0) {
+    hero.runTimer = Math.max(0, hero.runTimer - dt);
+  }
+  if (hero.runTimer > 0) hero.walkPhase += dt * 16;
 
   // 阵亡重整倒计时
   if (hero.respawnTimer > 0) {
@@ -1696,14 +1781,15 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
         (hero.promotion === 'zhuifeng' ? 0.25 : 0) +
         getCardStack(state, 'rg_2') * 0.16 +
         (hasEquip(state, 'longlin_blade') ? 0.18 : 0);
-      if (Math.random() < crit) {
+      const isCrit = Math.random() < crit;
+      if (isCrit) {
         dmg *= 1.75 + (hero.promotion === 'zhuifeng' ? 0.55 : 0) + getCardStack(state, 'rg_2') * 0.35;
       }
       if (hero.id === 'ranger') {
         const shots = (hero.promotion === 'zhuifeng' ? 3 : 2) + getCardStack(state, 'rg_3');
         dmg *= shots * 0.62;
       }
-      damageChallengeBoss(state, dmg, L);
+      damageChallengeBoss(state, dmg, L, isCrit);
       if (hero.promotion === 'mingwang') {
         hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.03);
       }
@@ -1760,6 +1846,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
   hero.atkCooldown = getHeroAttackInterval(state);
   hero.recoil = 1;
   hero.shotCount += 1;
+  if (Math.abs(bestTarget.x - hero.x) > 16) hero.facing = bestTarget.x > hero.x ? 1 : -1;
 
   const critRate =
     def.critRate +
@@ -1781,7 +1868,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
     for (const e of state.enemies) {
       if (e.hp <= 0 || (e.isFlying && !canAir)) continue;
       if (Math.hypot(e.x - hero.x, e.y - hero.y) <= radius) {
-        applyDamageToEnemy(state, e, finalDmg, 'physical', L, true);
+        applyDamageToEnemy(state, e, finalDmg, 'physical', L, true, isCrit);
         if (stun > 0) e.stunTimer = Math.max(e.stunTimer, stun);
         if (getCardStack(state, 'sh_6') > 0) {
           e.vulnTimer = Math.max(e.vulnTimer, 4.0);
@@ -1838,6 +1925,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
         pierceLeft: pierce,
         applyPoisonStacks: poisonAdd,
         fromHero: true,
+        crit: isCrit,
       });
     }
     sfx.play('shoot');
@@ -1873,6 +1961,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
       chainBounces: 4,
       applyVuln: 0.25,
       fromHero: true,
+      crit: isCrit,
     });
   } else {
     spawnProjectile(state, {
@@ -1891,6 +1980,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
       applyFreezeChance: hero.promotion === 'bingpo' ? 0.28 : 0,
       applyVuln: getCardStack(state, 'mg_4') > 0 ? 0.22 : 0,
       fromHero: true,
+      crit: isCrit,
     });
   }
 
@@ -1987,6 +2077,7 @@ function castChainLightning(
   fromHero: boolean,
   L: LayoutMetrics,
   applyVulnBonus = 0.15,
+  crit = false,
 ): void {
   const visited = new Set<number>();
   let curr: EnemyUnit | null = firstTarget;
@@ -2009,7 +2100,7 @@ function castChainLightning(
       curr.vulnTimer = Math.max(curr.vulnTimer, 3.5);
       curr.vulnBonus = Math.max(curr.vulnBonus, applyVulnBonus);
     }
-    applyDamageToEnemy(state, curr, Math.round(damage * Math.pow(0.88, b)), 'magic', L, fromHero);
+    applyDamageToEnemy(state, curr, Math.round(damage * Math.pow(0.88, b)), 'magic', L, fromHero, crit);
 
     px = curr.x;
     py = curr.y;
@@ -2385,6 +2476,7 @@ function updateProjectiles(state: RuntimeState, dt: number, L: LayoutMetrics): v
             p.fromHero,
             L,
             p.applyVuln,
+            p.crit,
           );
         }
         state.projectiles.splice(i, 1);
@@ -2475,7 +2567,7 @@ function applyProjectileEffects(
     e.vulnTimer = Math.max(e.vulnTimer, 4.5);
     e.vulnBonus = Math.max(e.vulnBonus, p.applyVuln);
   }
-  applyDamageToEnemy(state, e, p.damage, p.damageType, L, p.fromHero);
+  applyDamageToEnemy(state, e, p.damage, p.damageType, L, p.fromHero, p.crit);
 }
 
 function updateEnemies(
@@ -2500,7 +2592,7 @@ function updateEnemies(
     }
 
     e.wobble += dt * 5;
-    if (e.hurtFlash > 0) e.hurtFlash = Math.max(0, e.hurtFlash - dt);
+    if (e.hurtFlash > HURT_FLASH_REST) e.hurtFlash = Math.max(HURT_FLASH_REST, e.hurtFlash - dt);
     if (e.attackAnimTimer > 0) e.attackAnimTimer = Math.max(0, e.attackAnimTimer - dt);
     if (e.vulnTimer > 0) e.vulnTimer = Math.max(0, e.vulnTimer - dt);
     if (e.slowTimer > 0) {
@@ -2676,6 +2768,7 @@ function damageCityGate(
   state.gateHp = Math.max(0, state.gateHp - dmg);
   state.shake = 0.22;
   sfx.play('gateHurt');
+  haptics.pulse('medium');
   addFloater(state, L.W * 0.5, L.gateY - 8, `城门 -${dmg}`, PALETTE.hpDanger, 14);
 
   if (state.gateHp <= 0) {

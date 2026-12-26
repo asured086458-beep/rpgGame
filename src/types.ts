@@ -190,12 +190,16 @@ export interface TalentDef {
 }
 
 export interface PlayerSettings {
-  muted: boolean;
+  musicOn: boolean;
+  sfxOn: boolean;
+  vibrateOn: boolean;
   speedMult: 1 | 2;
 }
 
 export interface SaveData {
   settings: PlayerSettings;
+  /** The first-match tutorial was finished or skipped. */
+  guideDone: boolean;
   merit: number;
   maxUnlockedDiff: number;
   endlessUnlocked: boolean;

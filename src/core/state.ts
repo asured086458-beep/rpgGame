@@ -12,7 +12,7 @@ import {
 } from '../types';
 
 export type ScreenPhase = 'title' | 'playing' | 'won' | 'lost';
-export type TitleModal = 'none' | 'heroes' | 'talents' | 'pets' | 'codex' | 'daily';
+export type TitleModal = 'none' | 'heroes' | 'talents' | 'pets' | 'codex' | 'daily' | 'settings';
 export type BattleModal =
   | 'none'
   | 'levelup'
@@ -134,6 +134,7 @@ export interface Projectile {
   applyStun: number;
   applyVuln: number;
   fromHero: boolean;
+  crit: boolean;
 }
 
 export interface ImpactEffect {
@@ -182,6 +183,40 @@ export interface Floater {
   life: number;
 }
 
+export interface DamageNumber {
+  uid: number;
+  x: number;
+  y: number;
+  amount: number;
+  crit: boolean;
+  fromHero: boolean;
+  /** The target is immune to this damage type, so most of the hit was lost. */
+  resisted: boolean;
+  age: number;
+  life: number;
+}
+
+export interface Corpse {
+  archetype: EnemyUnit['archetype'];
+  x: number;
+  y: number;
+  age: number;
+  life: number;
+}
+
+export type GuideStep = 'summon' | 'merge' | 'lane' | 'ult';
+
+export interface GuideState {
+  done: Record<GuideStep, boolean>;
+  summons: number;
+  /** Step shown right now; null while waiting for the right moment. */
+  step: GuideStep | null;
+  /** Seconds the current step has been shown. */
+  stepTime: number;
+  /** Lane the player is asked to defend during the 'lane' step. */
+  lane: number;
+}
+
 export interface HeroRuntime {
   id: HeroId;
   promotion: PromotionId | null;
@@ -203,6 +238,13 @@ export interface HeroRuntime {
   laneBuffTimer: number;
   recoil: number;
   hurtFlash: number;
+  /** Side the hero faces: 1 right, -1 left. */
+  facing: 1 | -1;
+  walkPhase: number;
+  /** Counts down after the last sideways movement; the hero runs while it is above 0. */
+  runTimer: number;
+  /** Position in the previous step, to notice movement by dragging as well. */
+  lastX: number;
   level: number;
   exp: number;
   expToNext: number;
@@ -263,7 +305,6 @@ export interface RuntimeState {
   restartGuard: number;
   /** Start time (ms) of the rewarded ad being shown; null when no ad is active. */
   adStartedAt: number | null;
-  muted: boolean;
   speedMult: 1 | 2;
   endlessMode: boolean;
   trialHeroId: HeroId | null;
@@ -271,6 +312,10 @@ export interface RuntimeState {
   elapsed: number;
   matchTimer: number;
   shake: number;
+  /** Seconds left of a short combat freeze (ultimates and boss kills only). */
+  hitStop: number;
+  /** First-match tutorial; null when finished, skipped or not needed. */
+  guide: GuideState | null;
 
   // 局内经济与城防
   wave: number;
@@ -297,6 +342,8 @@ export interface RuntimeState {
   arcs: LightningArc[];
   particles: Particle[];
   floaters: Floater[];
+  damageNumbers: DamageNumber[];
+  corpses: Corpse[];
 
   // 养成构筑（局内）
   cardStacks: Record<string, number>;

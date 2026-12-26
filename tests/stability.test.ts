@@ -34,7 +34,8 @@ function createLayout(width = 390, height = 844) {
 function createMatch() {
   const L = createLayout();
   const state = createRuntimeState({ ...DEFAULT_RULES }, L);
-  state.save = createDefaultSave();
+  // The tutorial has its own tests (feel.test.ts)
+  state.save = { ...createDefaultSave(), guideDone: true };
   startNewMatch(state, L);
   return { L, state };
 }
@@ -249,12 +250,20 @@ describe('Save data', () => {
     });
     stored = JSON.stringify({ merit: 321 });
     expect(loadSaveData().merit).toBe(321);
-    expect(loadSaveData().settings).toEqual({ muted: false, speedMult: 1 });
+    expect(loadSaveData().settings).toEqual({ musicOn: true, sfxOn: true, vibrateOn: true, speedMult: 1 });
+    // This player already earned merit, so the tutorial is not forced on them
+    expect(loadSaveData().guideDone).toBe(true);
+    stored = JSON.stringify({ merit: 60 });
+    expect(loadSaveData().guideDone).toBe(false);
 
     stored = JSON.stringify({ settings: { muted: true, speedMult: 2 } });
     const state = createRuntimeState({ ...DEFAULT_RULES }, createLayout());
-    expect(state.muted).toBe(true);
+    // The old single mute switch turns off both kinds of sound, but not vibration
+    expect(state.save.settings).toEqual({ musicOn: false, sfxOn: false, vibrateOn: true, speedMult: 2 });
     expect(state.speedMult).toBe(2);
+
+    stored = JSON.stringify({ settings: { musicOn: false, sfxOn: true, vibrateOn: false, speedMult: 1 } });
+    expect(loadSaveData().settings).toEqual({ musicOn: false, sfxOn: true, vibrateOn: false, speedMult: 1 });
 
     if (original) Object.defineProperty(box, 'localStorage', original);
     else delete box.localStorage;

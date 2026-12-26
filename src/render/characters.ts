@@ -1,6 +1,8 @@
 import { PALETTE } from '../config/palette';
 import { ImpactEffect, Projectile } from '../core/state';
+import { HURT_FLASH_TIME } from '../core/feedback';
 import { PetId, PromotionId, TowerId } from '../types';
+import { getHeroSheet, getWhiteSilhouette, HERO_RIGS, SpriteSource, spriteSize } from './sprites';
 
 export interface CharacterRenderOpts {
   star?: number;
@@ -11,6 +13,34 @@ export interface CharacterRenderOpts {
   archetype?: string;
   frameIndex?: 0 | 1 | 2 | 3;
   swayAngle?: number;
+  /** Mirrors the sprite when -1. */
+  facing?: 1 | -1;
+  /** Height factor for breathing, anchored at the feet. */
+  stretch?: number;
+}
+
+/**
+ * Hero action frames: 0 stand, 1 left step, 2 right step, 3 attack. `recoil` runs from 1 to 0
+ * after each attack (from 2 after an ultimate, which holds the pose longer).
+ */
+export function resolveHeroAnimPose(
+  hero: { recoil: number; runTimer: number; walkPhase: number },
+  timeSec: number,
+): { frameIndex: 0 | 1 | 2 | 3; offsetY: number; stretch: number } {
+  if (hero.recoil > 0.2) {
+    const t = Math.min(1, hero.recoil);
+    return { frameIndex: 3, offsetY: -Math.sin(t * Math.PI * 0.5) * 5, stretch: 1 };
+  }
+  if (hero.runTimer > 0) {
+    const step = Math.floor(hero.walkPhase) % 4;
+    const sub = hero.walkPhase - Math.floor(hero.walkPhase);
+    return {
+      frameIndex: step === 0 ? 1 : step === 2 ? 2 : 0,
+      offsetY: -Math.sin(sub * Math.PI) * 2.4,
+      stretch: 1,
+    };
+  }
+  return { frameIndex: 0, offsetY: 0, stretch: 1 + Math.sin(timeSec * 2.6) * 0.014 };
 }
 
 export const SHEET_2X2_SLOTS = new Set<string>([
@@ -218,6 +248,12 @@ export function drawCharacterSlot(
   if (recoil > 0) {
     g.scale(1 + recoil * 0.08, 1 - recoil * 0.06);
   }
+  if (opts.stretch && opts.stretch !== 1) {
+    g.translate(0, 38 * s);
+    g.scale(1, opts.stretch);
+    g.translate(0, -38 * s);
+  }
+  if (opts.facing === -1) g.scale(-1, 1);
 
   // 若已替换为 AI 精修 PNG 贴图（支持单帧与 2×2 四帧序列帧图集）
   if (customImg && customImg.complete && (customImg.naturalWidth || customImg.width) > 0) {
@@ -234,30 +270,35 @@ export function drawCharacterSlot(
       g.restore();
     }
 
-    const iw = customImg.naturalWidth || customImg.width || size;
-    const ih = customImg.naturalHeight || customImg.height || size;
+    const heroSheet = HERO_RIGS[slotKey] ? getHeroSheet(slotKey, customImg) : null;
+    const sprite: SpriteSource = heroSheet || customImg;
+    const { w: iw, h: ih } = spriteSize(sprite);
     const targetBox = size * 0.96;
 
-    if (SHEET_2X2_SLOTS.has(slotKey) && iw >= 260 && ih >= 260) {
-      const cellW = Math.floor(iw / 2);
-      const cellH = Math.floor(ih / 2);
-      const fi = opts.frameIndex ?? 1;
-      const sx = (fi % 2) * cellW;
-      const sy = Math.floor(fi / 2) * cellH;
-      g.drawImage(customImg, sx, sy, cellW, cellH, -targetBox * 0.5, -targetBox * 0.54, targetBox, targetBox);
-    } else {
-      const ar = iw / ih;
-      const dw = ar >= 1 ? targetBox : targetBox * ar;
-      const dh = ar >= 1 ? targetBox / ar : targetBox;
-      g.drawImage(customImg, -dw * 0.5, -dh * 0.52, dw, dh);
-    }
+    const blit = (img: SpriteSource) => {
+      if (heroSheet || (SHEET_2X2_SLOTS.has(slotKey) && iw >= 260 && ih >= 260)) {
+        const cellW = Math.floor(iw / 2);
+        const cellH = Math.floor(ih / 2);
+        const fi = opts.frameIndex ?? (heroSheet ? 0 : 1);
+        const sx = (fi % 2) * cellW;
+        const sy = Math.floor(fi / 2) * cellH;
+        const top = heroSheet ? 0.52 : 0.54;
+        g.drawImage(img, sx, sy, cellW, cellH, -targetBox * 0.5, -targetBox * top, targetBox, targetBox);
+      } else {
+        const ar = iw / ih;
+        const dw = ar >= 1 ? targetBox : targetBox * ar;
+        const dh = ar >= 1 ? targetBox / ar : targetBox;
+        g.drawImage(img, -dw * 0.5, -dh * 0.52, dw, dh);
+      }
+    };
+    blit(sprite);
 
     if (opts.hurtFlash && opts.hurtFlash > 0) {
-      g.globalAlpha = 0.42;
-      g.fillStyle = PALETTE.creamSoft;
-      g.beginPath();
-      g.arc(0, -2 * s, 32 * s, 0, TAU);
-      g.fill();
+      const white = getWhiteSilhouette(sprite);
+      if (white) {
+        g.globalAlpha *= Math.min(1, opts.hurtFlash / HURT_FLASH_TIME) * 0.85;
+        blit(white);
+      }
     }
     g.restore();
     return;
@@ -315,6 +356,49 @@ export function drawCharacterSlot(
     g.fill();
   }
 
+  g.restore();
+}
+
+const DISSOLVE_STRIPS = 6;
+
+/**
+ * Death of an enemy: a white flash, then the body rises in horizontal strips that drift apart.
+ * progress goes from 0 to 1.
+ */
+export function drawDeathDissolve(
+  g: CanvasRenderingContext2D,
+  img: SpriteSource | null,
+  size: number,
+  progress: number,
+): void {
+  if (!img) return;
+  const { w, h } = spriteSize(img);
+  if (w <= 0) return;
+  const white = progress < 0.3 ? getWhiteSilhouette(img) : null;
+  const sprite = white || img;
+  const cellW = Math.floor(w / 2);
+  const stripH = Math.floor(h / 2) / DISSOLVE_STRIPS;
+  const box = size * 0.96;
+  const drift = Math.max(0, progress - 0.15);
+
+  g.save();
+  g.globalAlpha = white ? 0.95 : Math.max(0, 1 - (progress - 0.3) / 0.7);
+  for (let i = 0; i < DISSOLVE_STRIPS; i++) {
+    // Upper strips fly further than the feet
+    const rise = drift * box * 0.42 * (1 - i / DISSOLVE_STRIPS);
+    const side = (i % 2 === 0 ? 1 : -1) * drift * drift * box * 0.3;
+    g.drawImage(
+      sprite,
+      cellW,
+      i * stripH,
+      cellW,
+      stripH,
+      -box * 0.5 + side,
+      -box * 0.54 + (i * box) / DISSOLVE_STRIPS - rise,
+      box,
+      box / DISSOLVE_STRIPS,
+    );
+  }
   g.restore();
 }
 
@@ -973,21 +1057,22 @@ export function drawBarracksSoldier(
     const sz = elite ? 33 : 29;
     const iw = customImg.naturalWidth || customImg.width;
     const ih = customImg.naturalHeight || customImg.height;
-    if (iw >= 260 && ih >= 260) {
-      const cellW = Math.floor(iw / 2);
-      const cellH = Math.floor(ih / 2);
-      const sx = (pose.frameIndex % 2) * cellW;
-      const sy = Math.floor(pose.frameIndex / 2) * cellH;
-      g.drawImage(customImg, sx, sy, cellW, cellH, -sz * 0.5, -sz * 0.58, sz, sz);
-    } else {
-      g.drawImage(customImg, -sz * 0.5, -sz * 0.58, sz, sz);
-    }
-    if (hurtFlash > 0) {
-      g.globalAlpha = 0.42;
-      g.fillStyle = PALETTE.creamSoft;
-      g.beginPath();
-      g.arc(0, -2, sz * 0.35, 0, TAU);
-      g.fill();
+    const blit = (img: SpriteSource) => {
+      if (iw >= 260 && ih >= 260) {
+        const cellW = Math.floor(iw / 2);
+        const cellH = Math.floor(ih / 2);
+        const sx = (pose.frameIndex % 2) * cellW;
+        const sy = Math.floor(pose.frameIndex / 2) * cellH;
+        g.drawImage(img, sx, sy, cellW, cellH, -sz * 0.5, -sz * 0.58, sz, sz);
+      } else {
+        g.drawImage(img, -sz * 0.5, -sz * 0.58, sz, sz);
+      }
+    };
+    blit(customImg);
+    const white = hurtFlash > 0 ? getWhiteSilhouette(customImg) : null;
+    if (white) {
+      g.globalAlpha = Math.min(1, hurtFlash / HURT_FLASH_TIME) * 0.85;
+      blit(white);
       g.globalAlpha = 1;
     }
   } else {

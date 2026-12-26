@@ -13,8 +13,9 @@ import {
   hasEquip,
   hasEquipSet,
 } from '../core/engine';
+import { formatAmount } from '../core/feedback';
 import { LayoutMetrics, Rect } from '../core/layout';
-import { RuntimeState } from '../core/state';
+import { DamageNumber, EnemyUnit, RuntimeState } from '../core/state';
 import { AffixId, EquipId, HeroId, PetId, PromotionId } from '../types';
 import {
   bakeHudIconAtlas,
@@ -22,12 +23,15 @@ import {
   drawCharacterSlot,
   drawCompanionPet,
   drawContactShadow,
+  drawDeathDissolve,
   drawImpactEffectItem,
   drawProjectileItem,
   drawTowerMuzzleFlash,
+  resolveHeroAnimPose,
   resolveUnitAnimPose,
   roundRectPath,
 } from './characters';
+import { describeGuide, drawGuide, guideBubbleRect, guideSkipRect } from './guide';
 import { drawTextBlock, fitFont, MIN_FONT_SIZE, setFont, wrapText } from './text';
 
 export interface UiActionTarget {
@@ -35,6 +39,18 @@ export interface UiActionTarget {
   action: string;
   payload?: string;
 }
+
+/** Sprite and drawn size of every enemy type. */
+const ENEMY_SPRITES: Record<EnemyUnit['archetype'], { slot: string; size: number }> = {
+  grunt: { slot: 'enemy_grunt', size: 35 },
+  mini: { slot: 'enemy_grunt', size: 24 },
+  runner: { slot: 'enemy_runner', size: 35 },
+  brute: { slot: 'enemy_brute', size: 35 },
+  flyer: { slot: 'enemy_flyer', size: 35 },
+  shaman: { slot: 'enemy_shaman', size: 35 },
+  elite: { slot: 'enemy_elite', size: 44 },
+  boss: { slot: 'boss_final', size: 58 },
+};
 
 let hudAtlas: HTMLCanvasElement | null = null;
 
@@ -142,6 +158,67 @@ function drawToyButton(
   if (!opts.disabled) {
     hits.push({ rect: opts.hitRect || r, action, payload: opts.payload });
   }
+}
+
+/** The three independent switches; used by the title settings and the pause menu. */
+function drawSettingSwitches(
+  g: CanvasRenderingContext2D,
+  hits: UiActionTarget[],
+  state: RuntimeState,
+  area: Rect,
+): void {
+  const items = [
+    { key: 'musicOn', label: '音乐' },
+    { key: 'sfxOn', label: '音效' },
+    { key: 'vibrateOn', label: '震动' },
+  ] as const;
+  const gap = 8;
+  const w = (area.w - gap * 2) / 3;
+  items.forEach((item, i) => {
+    const on = state.save.settings[item.key];
+    drawToyButton(
+      g,
+      hits,
+      { x: area.x + i * (w + gap), y: area.y, w, h: area.h },
+      item.label,
+      'toggle_setting',
+      {
+        payload: item.key,
+        subLabel: on ? '已开启' : '已关闭',
+        fill: on ? PALETTE.mintForest : PALETTE.slateLight,
+        textColor: on ? PALETTE.creamSoft : PALETTE.inkSoft,
+        fontSize: 14,
+      },
+    );
+  });
+}
+
+function drawDamageNumber(g: CanvasRenderingContext2D, d: DamageNumber): void {
+  const t = d.age / d.life;
+  // Critical hits pop in oversized and settle; ordinary numbers stay small and calm
+  const pop = d.crit ? 1 + 0.7 * Math.max(0, 1 - d.age / 0.16) : 1;
+  const size = d.crit ? 19 : d.fromHero ? 13.5 : 11.5;
+  const label = d.crit ? `${formatAmount(d.amount)}!` : formatAmount(d.amount);
+  g.save();
+  g.globalAlpha = Math.min(1, (1 - t) * 2.2);
+  g.translate(d.x, d.y);
+  if (pop !== 1) g.scale(pop, pop);
+  setFont(g, size, 'bold');
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = d.crit ? 4 : 2.6;
+  g.strokeStyle = d.crit ? PALETTE.ink : PALETTE.creamSoft;
+  g.strokeText(label, 0, 0);
+  g.fillStyle = d.crit
+    ? PALETTE.gold
+    : d.resisted
+      ? PALETTE.slateDark
+      : d.fromHero
+        ? PALETTE.coralDark
+        : PALETTE.ink;
+  g.fillText(label, 0, 0);
+  g.restore();
 }
 
 export function renderFullGame(
@@ -254,9 +331,9 @@ function renderTitleScreen(
     g,
     hits,
     { x: 154, y: L.capTop + 1, w: 72, h: 30 },
-    state.muted ? '静音:开' : '音效:开',
-    'toggle_mute',
-    { fill: PALETTE.canvas, textColor: PALETTE.ink, fontSize: 11, radius: 15 },
+    '设置',
+    'open_title_modal',
+    { payload: 'settings', fill: PALETTE.canvas, textColor: PALETTE.ink, fontSize: 12.5, radius: 15 },
   );
 
   // 标题匾额（位于 hudTop 之下）
@@ -286,7 +363,9 @@ function renderTitleScreen(
   const curHeroDef = HEROES[curHeroId];
   g.save();
   g.translate(L.W * 0.5, stageY);
-  drawCharacterSlot(g, curHeroDef.slotKey, 108, customImages[curHeroDef.slotKey] || null);
+  drawCharacterSlot(g, curHeroDef.slotKey, 108, customImages[curHeroDef.slotKey] || null, {
+    stretch: 1 + Math.sin(nowSec * 2.6) * 0.014,
+  });
   g.restore();
 
   const petSlotKey = `pet_${state.save.selectedPet}`;
@@ -442,10 +521,13 @@ function renderTitleModal(
   g.fillRect(0, 0, L.W, L.H);
 
   // 弹窗顶部严守 L.hudTop + 4，绝不触碰微信胶囊
-  const card: Rect = { x: 14, y: L.hudTop + 4, w: L.W - 28, h: L.safeBottom - L.hudTop - 16 };
+  const fullH = L.safeBottom - L.hudTop - 16;
+  const cardH = state.titleModal === 'settings' ? 232 : fullH;
+  const card: Rect = { x: 14, y: L.hudTop + 4, w: L.W - 28, h: cardH };
   drawToyCard(g, card, PALETTE.cream, PALETTE.woodDark, 14, 5);
 
   const titles: Record<string, string> = {
+    settings: '设置',
     heroes: '点将台 · 三大英雄与觉醒流派',
     pets: '灵兽录 · 随身光环养成',
     talents: '天工树 · 12节点永久加成',
@@ -465,6 +547,28 @@ function renderTitleModal(
     'close_title_modal',
     { fill: PALETTE.canvas, textColor: PALETTE.ink, fontSize: 12 },
   );
+
+  if (state.titleModal === 'settings') {
+    drawSettingSwitches(g, hits, state, { x: card.x + 16, y: card.y + 60, w: card.w - 32, h: 58 });
+    drawToyButton(
+      g,
+      hits,
+      { x: card.x + 16, y: card.y + 136, w: card.w - 32, h: 46 },
+      state.save.guideDone ? '重看新手教学' : '下一局将显示新手教学',
+      'replay_guide',
+      {
+        fill: PALETTE.canvas,
+        textColor: PALETTE.ink,
+        fontSize: 14,
+        disabled: !state.save.guideDone,
+      },
+    );
+    g.fillStyle = PALETTE.inkSoft;
+    g.textAlign = 'center';
+    fitFont(g, '设置会自动保存', 12, card.w - 32, '600');
+    g.fillText('设置会自动保存', L.W * 0.5, card.y + 208);
+    return;
+  }
 
   if (state.titleModal === 'heroes') {
     // Three rows share the visible card height
@@ -762,7 +866,8 @@ function renderBattleScreen(
     textColor: PALETTE.ink,
     fontSize: 11.5,
   });
-  drawToyButton(g, hits, L.btnMute, state.muted ? '静音' : '音开', 'toggle_mute', {
+  const soundOn = state.save.settings.musicOn || state.save.settings.sfxOn;
+  drawToyButton(g, hits, L.btnMute, soundOn ? '音开' : '静音', 'toggle_mute', {
     fill: PALETTE.creamSoft,
     textColor: PALETTE.ink,
     fontSize: 11,
@@ -1011,19 +1116,15 @@ function renderBattleScreen(
   }
 
   // 6. 三路敌军与词缀角标（按兵种播放专属 2×2 四拍行走循环与攻击帧）
-  const ENEMY_SLOT_MAP: Record<string, string> = {
-    grunt: 'enemy_grunt',
-    mini: 'enemy_grunt',
-    runner: 'enemy_runner',
-    brute: 'enemy_brute',
-    flyer: 'enemy_flyer',
-    shaman: 'enemy_shaman',
-    elite: 'enemy_elite',
-    boss: 'boss_final',
-  };
+  for (const c of state.corpses) {
+    const { slot, size } = ENEMY_SPRITES[c.archetype];
+    g.save();
+    g.translate(c.x, c.y);
+    drawDeathDissolve(g, customImages[slot] || null, size, c.age / c.life);
+    g.restore();
+  }
   for (const e of state.enemies) {
-    const sz = e.isBoss ? 58 : e.isElite ? 44 : e.archetype === 'mini' ? 24 : 35;
-    const slotKey = ENEMY_SLOT_MAP[e.archetype] || 'enemy_grunt';
+    const { slot: slotKey, size: sz } = ENEMY_SPRITES[e.archetype];
     const pose = resolveUnitAnimPose(e.walkPhase, e.isMoving, e.attackAnimTimer, 1);
     const flyBob = e.isFlying ? Math.sin(e.wobble * 1.3) * 2.2 : 0;
 
@@ -1109,13 +1210,19 @@ function renderBattleScreen(
         hero.promotion && customImages[`promo_${hero.promotion}`]
           ? `promo_${hero.promotion}`
           : heroDef.slotKey;
+      const heroPose = resolveHeroAnimPose(hero, nowSec);
       g.save();
       g.translate(hero.x, hero.y);
+      g.save();
+      g.translate(0, heroPose.offsetY);
       drawCharacterSlot(g, activeHeroSlot, 54, customImages[activeHeroSlot] || null, {
         promotion: hero.promotion,
-        recoil: hero.recoil,
         hurtFlash: hero.hurtFlash,
+        frameIndex: heroPose.frameIndex,
+        stretch: heroPose.stretch,
+        facing: hero.facing,
       });
+      g.restore();
       // 英雄血条与护盾
       const hbw = 38;
       g.fillStyle = PALETTE.woodDark;
@@ -1206,7 +1313,7 @@ function renderBattleScreen(
   }
 
   // 10. 城内左舱：【挑战门 / 试炼秘境】
-  renderChallengeCabin(g, state, L, hits, customImages);
+  renderChallengeCabin(g, state, L, hits, customImages, nowSec);
 
   // 11. 城内右舱：【兵符锻造坊（自动红点一键合成）】
   renderForgeCabin(g, state, L, hits);
@@ -1275,7 +1382,24 @@ function renderBattleScreen(
     g.restore();
   }
 
+  // 新手引导：气泡盖住双舱，盖住的按钮不再响应
+  const guideView = describeGuide(state, L);
+  if (guideView) {
+    const bubble = guideBubbleRect(L);
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const r = hits[i].rect;
+      if (r.y >= bubble.y && r.y + r.h <= bubble.y + bubble.h) hits.splice(i, 1);
+    }
+    drawGuide(g, state, L, guideView, nowSec);
+    drawToyButton(g, hits, guideSkipRect(L), '跳过', 'skip_guide', {
+      fill: PALETTE.canvas,
+      textColor: PALETTE.ink,
+      fontSize: 12.5,
+    });
+  }
+
   // 飘字置顶
+  for (const d of state.damageNumbers) drawDamageNumber(g, d);
   for (const f of state.floaters) {
     g.save();
     g.globalAlpha = Math.max(0, 1 - f.age / f.life);
@@ -1299,6 +1423,7 @@ function renderChallengeCabin(
   L: LayoutMetrics,
   hits: UiActionTarget[],
   customImages: Record<string, HTMLImageElement | null>,
+  nowSec: number,
 ): void {
   const box = L.challengeBox;
   const ch = state.challenge;
@@ -1342,11 +1467,14 @@ function renderChallengeCabin(
     const trialBossSlot =
       TRIAL_BOSS_SLOTS[Math.min(TRIAL_BOSS_SLOTS.length - 1, ch.tierIndex)] || 'boss_trial';
 
+    // In the duel the opponent always stands on the right
+    const duelPose = resolveHeroAnimPose(state.hero, nowSec);
     g.save();
-    g.translate(box.x + 48, box.y + 44);
+    g.translate(box.x + 48 - duelPose.offsetY * 1.6, box.y + 44);
     drawCharacterSlot(g, duelHeroSlot, 32, customImages[duelHeroSlot] || null, {
       promotion: state.hero.promotion,
-      recoil: state.hero.recoil,
+      frameIndex: duelPose.frameIndex,
+      stretch: duelPose.stretch,
     });
     g.restore();
 
@@ -1767,7 +1895,13 @@ function renderBattleModal(
     return;
   }
 
-  const pauseCard: Rect = { x: 40, y: L.hudTop + 120, w: L.W - 80, h: 236 };
+  const isPauseMenu = state.battleModal === 'pause';
+  const pauseCard: Rect = {
+    x: 40,
+    y: L.hudTop + (isPauseMenu ? 84 : 120),
+    w: L.W - 80,
+    h: isPauseMenu ? 308 : 236,
+  };
   drawToyCard(g, pauseCard, PALETTE.cream, PALETTE.woodDark, 14, 5);
   g.fillStyle = PALETTE.ink;
   g.textAlign = 'center';
@@ -1835,6 +1969,12 @@ function renderBattleModal(
     'ask_quit',
     { fill: PALETTE.canvas, textColor: PALETTE.ink, fontSize: 13 },
   );
+  drawSettingSwitches(g, hits, state, {
+    x: pauseCard.x + 24,
+    y: pauseCard.y + 234,
+    w: pauseCard.w - 48,
+    h: 54,
+  });
 }
 
 function renderSettlementModal(

@@ -70,7 +70,8 @@ export function hasDailyRewardLeft(save: SaveData, nowMs: number = Date.now()): 
 
 export function createDefaultSave(): SaveData {
   return {
-    settings: { muted: false, speedMult: 1 },
+    settings: { musicOn: true, sfxOn: true, vibrateOn: true, speedMult: 1 },
+    guideDone: false,
     merit: 60,
     maxUnlockedDiff: 1,
     endlessUnlocked: false,
@@ -95,13 +96,24 @@ export function loadSaveData(): SaveData {
     if (!raw) return def;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object') return def;
+    const settings = parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {};
+    // Older saves have one 'muted' switch for all sound
+    const soundDefault = settings.muted !== true;
+    const flag = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
+    // Older saves have no tutorial flag: anyone who already earned something knows the game
+    const playedBefore =
+      (typeof parsed.merit === 'number' && parsed.merit !== def.merit) ||
+      (Array.isArray(parsed.unlockedHeroes) && parsed.unlockedHeroes.length > 1);
     return {
       ...def,
       ...parsed,
       settings: {
-        muted: !!(parsed.settings && parsed.settings.muted),
-        speedMult: parsed.settings && parsed.settings.speedMult === 2 ? 2 : 1,
+        musicOn: flag(settings.musicOn, soundDefault),
+        sfxOn: flag(settings.sfxOn, soundDefault),
+        vibrateOn: flag(settings.vibrateOn, true),
+        speedMult: settings.speedMult === 2 ? 2 : 1,
       },
+      guideDone: flag(parsed.guideDone, playedBefore),
       petLevels: { ...def.petLevels, ...(parsed.petLevels || {}) },
       talents: { ...(parsed.talents || {}) },
       unlockedHeroes: Array.isArray(parsed.unlockedHeroes) && parsed.unlockedHeroes.length > 0

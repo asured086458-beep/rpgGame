@@ -1,4 +1,8 @@
+import { setAudioBackground, unlockAudio } from './audio/context';
+import { haptics } from './audio/haptics';
+import { music } from './audio/music';
 import { sfx } from './audio/sfx';
+import { SongId } from './audio/songs';
 import { HEROES } from './config/heroes';
 import { getDailyKey, persistSaveData, PETS, TALENTS } from './config/progression';
 import {
@@ -30,6 +34,7 @@ import {
   updateSimulation,
   watchRewardAd,
 } from './core/engine';
+import { endGuide } from './core/guide';
 import { computeLayoutMetrics, createEmptyLayout, pickHitTarget, pointInRect } from './core/layout';
 import { RuntimeState } from './core/state';
 import { drawCharacterSlot } from './render/characters';
@@ -72,8 +77,23 @@ const AD_STUCK_MS = 8000;
 
   const rules = resolveGameRules(GAME.rules);
   const state: RuntimeState = createRuntimeState(rules, L);
-  sfx.muted = state.muted;
+  applySettings();
   let activeHitTargets: UiActionTarget[] = [];
+
+  /** Hands the saved switches to the audio and vibration modules. */
+  function applySettings(): void {
+    const { musicOn, sfxOn, vibrateOn } = state.save.settings;
+    music.enabled = musicOn;
+    sfx.enabled = sfxOn;
+    haptics.enabled = vibrateOn;
+  }
+
+  function pickSong(): SongId | null {
+    // Rewarded videos bring their own sound
+    if (state.adStartedAt !== null) return null;
+    if (state.phase !== 'playing') return 'title';
+    return state.challenge.active || state.enemies.some((e) => e.isBoss) ? 'boss' : 'battle';
+  }
 
   // 2. 宿主通信与异常上报
   function postToHost(payload: Record<string, unknown>): void {
@@ -245,13 +265,37 @@ const AD_STUCK_MS = 8000;
 
   // 6. UI 动作分发
   function dispatchUiAction(action: string, payload?: string): void {
-    sfx.unlock();
+    unlockAudio();
+    const settings = state.save.settings;
     switch (action) {
-      case 'toggle_mute':
-        state.muted = !state.muted;
-        sfx.muted = state.muted;
-        state.save.settings.muted = state.muted;
+      case 'toggle_mute': {
+        // Quick switch in battle: music and effects together
+        const on = !(settings.musicOn || settings.sfxOn);
+        settings.musicOn = on;
+        settings.sfxOn = on;
+        applySettings();
         persistSaveData(state.save);
+        sfx.play('tap');
+        break;
+      }
+      case 'toggle_setting': {
+        const key = payload as 'musicOn' | 'sfxOn' | 'vibrateOn';
+        settings[key] = !settings[key];
+        applySettings();
+        persistSaveData(state.save);
+        sfx.play('tap');
+        if (key === 'vibrateOn') haptics.pulse('medium');
+        break;
+      }
+      case 'replay_guide':
+        state.save.guideDone = false;
+        state.endlessMode = false;
+        persistSaveData(state.save);
+        sfx.play('tap');
+        showToast(state, '下一局会重新讲解四个基本操作');
+        break;
+      case 'skip_guide':
+        endGuide(state);
         sfx.play('tap');
         break;
       case 'toggle_speed':
@@ -544,7 +588,7 @@ const AD_STUCK_MS = 8000;
   }
 
   canvas.addEventListener('pointerdown', (e) => {
-    sfx.unlock();
+    unlockAudio();
     if (canvas && canvas.focus) canvas.focus();
     const pt = toLogicalPoint(e.clientX, e.clientY);
 
@@ -693,7 +737,11 @@ const AD_STUCK_MS = 8000;
     }
   }
 
-  canvas.addEventListener('pointerup', finishDrag);
+  canvas.addEventListener('pointerup', (e) => {
+    // Some browsers only allow sound once the finger is lifted
+    unlockAudio();
+    finishDrag(e);
+  });
   // A system gesture interrupted the drag: put the unit back, never merge, swap or sell
   canvas.addEventListener('pointercancel', (e) => {
     if (state.drag && state.drag.pointerId === e.pointerId) state.drag = null;
@@ -701,12 +749,13 @@ const AD_STUCK_MS = 8000;
 
   // Pause when the app goes to background (the WeChat adapter maps wx.onHide to this event)
   document.addEventListener('visibilitychange', () => {
+    setAudioBackground(document.hidden);
     if (document.hidden) autoPauseMatch(state);
   });
 
   // 8. 桌面键盘快捷辅助（所有操作均有完整触屏按钮对应）
   document.addEventListener('keydown', (e) => {
-    sfx.unlock();
+    unlockAudio();
     const k = (e.key || '').toLowerCase();
     if (k === 'm') {
       dispatchUiAction('toggle_mute');
@@ -773,6 +822,8 @@ const AD_STUCK_MS = 8000;
     }
 
     updateSimulation(state, dt, L, emitPhase);
+    sfx.warmUp();
+    music.update(pickSong(), state.phase === 'playing' && state.battleModal !== 'none');
     activeHitTargets = renderFullGame(ctx, canvas!, state, L, customImages, nowMs / 1000);
   }
 
