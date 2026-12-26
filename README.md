@@ -30,6 +30,7 @@
 - [wx-minigame/](file:///Users/xuh/Desktop/aiProjects/rpgGame/wx-minigame)：微信开发者工具可直接导入运行的 `< 4 MB` 微信小游戏工程
 
 ```bash
-npm run build   # 类型检查、打包 game.js 并同步 31 张贴图到 Web 和微信小游戏
+npm run build   # 类型检查、压缩打包 game.js 并同步贴图到 Web 和微信小游戏；小游戏目录超过 3.5 MB 时失败
+                # Typecheck, minify and package; fails when wx-minigame exceeds 3.5 MB
 npm test        # 运行 Vitest 15 波数值平衡与核心机制测试
 ```

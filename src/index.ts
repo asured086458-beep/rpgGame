@@ -1,14 +1,20 @@
 import { sfx } from './audio/sfx';
 import { HEROES } from './config/heroes';
-import { persistSaveData, PETS, TALENTS } from './config/progression';
+import { getDailyKey, persistSaveData, PETS, TALENTS } from './config/progression';
 import {
+  abandonMatch,
+  askAbandonMatch,
+  autoPauseMatch,
   beginWaveCombat,
   choosePromotion,
   chooseSkillCard,
+  closeBattleModal,
   concludeMatch,
   craftEquipment,
   createRuntimeState,
+  endRewardAd,
   mergeOrSwapTowers,
+  openBattleModal,
   resolveGameRules,
   retreatFromChallenge,
   reviveCityGateByAd,
@@ -24,7 +30,7 @@ import {
   updateSimulation,
   watchRewardAd,
 } from './core/engine';
-import { computeLayoutMetrics, createEmptyLayout, pointInRect } from './core/layout';
+import { computeLayoutMetrics, createEmptyLayout, pickHitTarget, pointInRect } from './core/layout';
 import { RuntimeState } from './core/state';
 import { drawCharacterSlot } from './render/characters';
 import { renderFullGame, UiActionTarget } from './render/ui';
@@ -35,8 +41,11 @@ interface HostGameGlobal {
   rules?: Record<string, unknown>;
   slots?: Record<string, { file?: string; label?: string; custom?: boolean }>;
   assets?: Record<string, string>;
-  watchRewardedAd?: (slot: string, onReward: () => void) => void;
+  watchRewardedAd?: (slot: string, onReward: () => void) => unknown;
 }
+
+/** Taps can only reach the canvas this long into an ad if its close event was lost. */
+const AD_STUCK_MS = 8000;
 
 (function bootstrap() {
   const winAny = window as unknown as Record<string, unknown>;
@@ -63,6 +72,7 @@ interface HostGameGlobal {
 
   const rules = resolveGameRules(GAME.rules);
   const state: RuntimeState = createRuntimeState(rules, L);
+  sfx.muted = state.muted;
   let activeHitTargets: UiActionTarget[] = [];
 
   // 2. 宿主通信与异常上报
@@ -240,10 +250,14 @@ interface HostGameGlobal {
       case 'toggle_mute':
         state.muted = !state.muted;
         sfx.muted = state.muted;
+        state.save.settings.muted = state.muted;
+        persistSaveData(state.save);
         sfx.play('tap');
         break;
       case 'toggle_speed':
         state.speedMult = state.speedMult === 1 ? 2 : 1;
+        state.save.settings.speedMult = state.speedMult;
+        persistSaveData(state.save);
         sfx.play('tap');
         break;
       case 'select_diff': {
@@ -351,7 +365,7 @@ interface HostGameGlobal {
         break;
       }
       case 'claim_daily_free': {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = getDailyKey();
         if (state.save.dailyClaims.free !== today) {
           state.save.dailyClaims.free = today;
           state.save.merit += 40;
@@ -362,7 +376,7 @@ interface HostGameGlobal {
         break;
       }
       case 'claim_daily_ad': {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = getDailyKey();
         if (state.save.dailyClaims.ad !== today) {
           watchRewardAd(state, 'dailySupply', () => {
             state.save.dailyClaims.ad = today;
@@ -384,6 +398,7 @@ interface HostGameGlobal {
             break;
           }
           watchRewardAd(state, 'freeSummon', () => {
+            if (state.phase !== 'playing') return;
             if (summonRandomTower(state, L, true)) {
               state.freeSummonCooldownWaves = 2;
             }
@@ -402,6 +417,7 @@ interface HostGameGlobal {
       case 'instant_revive_hero':
         if (state.hero.respawnTimer > 0) {
           watchRewardAd(state, 'heroRevive', () => {
+            if (state.phase !== 'playing') return;
             state.hero.respawnTimer = 0;
             state.hero.hp = state.hero.maxHp;
             sfx.play('levelup');
@@ -422,24 +438,36 @@ interface HostGameGlobal {
         }
         break;
       case 'open_forge_modal':
-        state.battleModal = 'forge';
-        state.modalGuard = 0.15;
-        sfx.play('tap');
+        if (openBattleModal(state, 'forge')) sfx.play('tap');
         break;
       case 'open_affix_modal':
-        state.battleModal = 'affix';
-        state.modalGuard = 0.15;
-        sfx.play('tap');
+        if (openBattleModal(state, 'affix')) sfx.play('tap');
         break;
       case 'open_pause':
-        state.battleModal = 'pause';
-        state.modalGuard = 0.15;
-        sfx.play('tap');
+        if (openBattleModal(state, 'pause')) sfx.play('tap');
         break;
       case 'close_battle_modal':
-        state.battleModal = 'none';
-        sfx.play('tap');
+        if (closeBattleModal(state)) sfx.play('tap');
         break;
+      case 'ask_restart':
+        if (askAbandonMatch(state, 'confirm_restart')) sfx.play('tap');
+        break;
+      case 'ask_quit':
+        if (askAbandonMatch(state, 'confirm_quit')) sfx.play('tap');
+        break;
+      case 'confirm_restart':
+      case 'confirm_quit': {
+        if (state.battleModal !== action || state.modalGuard > 0) break;
+        const merit = abandonMatch(state);
+        if (action === 'confirm_restart') {
+          startNewMatch(state, L, emitPhase);
+        } else {
+          sfx.play('tap');
+          emitPhase();
+        }
+        if (merit > 0) showToast(state, `上一局功勋 +${merit} 已入账`);
+        break;
+      }
       case 'pick_card':
         if (state.modalGuard <= 0 && payload) {
           chooseSkillCard(state, payload);
@@ -458,6 +486,7 @@ interface HostGameGlobal {
       case 'reroll_cards_ad':
         if (!state.rerollAdUsedThisModal) {
           watchRewardAd(state, 'reroll', () => {
+            if (state.battleModal !== 'levelup') return;
             state.rerollAdUsedThisModal = true;
             rollSkillCardChoices(state);
             sfx.play('levelup');
@@ -492,6 +521,8 @@ interface HostGameGlobal {
         }
         break;
       case 'back_to_title':
+        // Only reachable from the settlement screen; a running match leaves through confirm_quit
+        if (state.phase === 'playing') break;
         state.phase = 'title';
         state.battleModal = 'none';
         state.titleModal = 'none';
@@ -517,25 +548,34 @@ interface HostGameGlobal {
     if (canvas && canvas.focus) canvas.focus();
     const pt = toLogicalPoint(e.clientX, e.clientY);
 
-    // 1. 优先命中当前屏幕上绘制的交互按钮（倒序确保顶层弹窗优先响应）
-    for (let i = activeHitTargets.length - 1; i >= 0; i--) {
-      const hit = activeHitTargets[i];
-      if (pointInRect(pt.x, pt.y, hit.rect, 2)) {
-        dispatchUiAction(hit.action, hit.payload);
-        e.preventDefault();
-        return;
-      }
+    if (state.adStartedAt !== null) {
+      if (Date.now() - state.adStartedAt > AD_STUCK_MS) endRewardAd(state);
+      return;
     }
 
-    // Playtest 默认开局兼容：标题页点击空白区域也可直接开战
-    if (state.phase === 'title' && state.titleModal === 'none') {
-      startNewMatch(state, L, emitPhase);
+    // 1. 优先命中当前屏幕上绘制的交互按钮（倒序确保顶层弹窗优先响应）
+    const direct = pickHitTarget(activeHitTargets, pt.x, pt.y, 'exact');
+    if (direct) {
+      dispatchUiAction(direct.action, direct.payload);
       e.preventDefault();
       return;
     }
 
-    if (state.phase !== 'playing' || state.battleModal !== 'none') return;
+    if (state.phase === 'playing' && state.battleModal === 'none' && pressBattlefield(pt, e)) {
+      e.preventDefault();
+      return;
+    }
 
+    // 5. Small buttons accept near misses, but only after the battlefield had its chance
+    const near = pickHitTarget(activeHitTargets, pt.x, pt.y, 'near');
+    if (near) {
+      dispatchUiAction(near.action, near.payload);
+      e.preventDefault();
+    }
+  });
+
+  /** Starts a drag or summons a tower; returns false when the press hit nothing. */
+  function pressBattlefield(pt: { x: number; y: number }, e: PointerEvent): boolean {
     // 2. 检查是否按在某座已有防御塔上（启动拖拽合成/换位/出售）
     for (const slot of L.towerSlots) {
       if (pointInRect(pt.x, pt.y, slot, 3) && state.towers[slot.index]) {
@@ -554,8 +594,7 @@ interface HostGameGlobal {
         } catch {
           // ignore
         }
-        e.preventDefault();
-        return;
+        return true;
       }
     }
 
@@ -581,19 +620,18 @@ interface HostGameGlobal {
       } catch {
         // ignore
       }
-      e.preventDefault();
-      return;
+      return true;
     }
 
     // 4. 点任意空塔位快捷召唤
     for (const slot of L.towerSlots) {
       if (pointInRect(pt.x, pt.y, slot, 2) && !state.towers[slot.index]) {
         summonRandomTower(state, L, false);
-        e.preventDefault();
-        return;
+        return true;
       }
     }
-  });
+    return false;
+  }
 
   canvas.addEventListener('pointermove', (e) => {
     if (!state.drag || state.drag.pointerId !== e.pointerId) return;
@@ -656,7 +694,15 @@ interface HostGameGlobal {
   }
 
   canvas.addEventListener('pointerup', finishDrag);
-  canvas.addEventListener('pointercancel', finishDrag);
+  // A system gesture interrupted the drag: put the unit back, never merge, swap or sell
+  canvas.addEventListener('pointercancel', (e) => {
+    if (state.drag && state.drag.pointerId === e.pointerId) state.drag = null;
+  });
+
+  // Pause when the app goes to background (the WeChat adapter maps wx.onHide to this event)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) autoPauseMatch(state);
+  });
 
   // 8. 桌面键盘快捷辅助（所有操作均有完整触屏按钮对应）
   document.addEventListener('keydown', (e) => {
@@ -666,7 +712,8 @@ interface HostGameGlobal {
       dispatchUiAction('toggle_mute');
       return;
     }
-    if (state.phase === 'title' && (k === 'enter' || k === ' ')) {
+    if (state.adStartedAt !== null) return;
+    if (state.phase === 'title' && state.titleModal === 'none' && (k === 'enter' || k === ' ')) {
       e.preventDefault();
       startNewMatch(state, L, emitPhase);
       return;
@@ -679,7 +726,7 @@ interface HostGameGlobal {
     if (state.phase !== 'playing') return;
 
     if (k === 'p' || k === 'escape') {
-      state.battleModal = state.battleModal === 'pause' ? 'none' : 'pause';
+      if (!closeBattleModal(state)) openBattleModal(state, 'pause');
       return;
     }
     if (state.battleModal !== 'none') return;

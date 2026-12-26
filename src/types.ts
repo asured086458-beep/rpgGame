@@ -189,7 +189,13 @@ export interface TalentDef {
   costStep: number;
 }
 
+export interface PlayerSettings {
+  muted: boolean;
+  speedMult: 1 | 2;
+}
+
 export interface SaveData {
+  settings: PlayerSettings;
   merit: number;
   maxUnlockedDiff: number;
   endlessUnlocked: boolean;

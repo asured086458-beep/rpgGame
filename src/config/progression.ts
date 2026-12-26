@@ -55,8 +55,22 @@ export const TALENTS: TalentDef[] = [
 
 export const SAVE_STORAGE_KEY = 'shudao_shouwei_save_v1';
 
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+/** Calendar day in Beijing time (YYYY-MM-DD); daily rewards reset at 00:00 UTC+8. */
+export function getDailyKey(nowMs: number = Date.now()): string {
+  return new Date(nowMs + BEIJING_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** True while at least one of today's daily rewards is still unclaimed. */
+export function hasDailyRewardLeft(save: SaveData, nowMs: number = Date.now()): boolean {
+  const today = getDailyKey(nowMs);
+  return save.dailyClaims.free !== today || save.dailyClaims.ad !== today;
+}
+
 export function createDefaultSave(): SaveData {
   return {
+    settings: { muted: false, speedMult: 1 },
     merit: 60,
     maxUnlockedDiff: 1,
     endlessUnlocked: false,
@@ -84,6 +98,10 @@ export function loadSaveData(): SaveData {
     return {
       ...def,
       ...parsed,
+      settings: {
+        muted: !!(parsed.settings && parsed.settings.muted),
+        speedMult: parsed.settings && parsed.settings.speedMult === 2 ? 2 : 1,
+      },
       petLevels: { ...def.petLevels, ...(parsed.petLevels || {}) },
       talents: { ...(parsed.talents || {}) },
       unlockedHeroes: Array.isArray(parsed.unlockedHeroes) && parsed.unlockedHeroes.length > 0

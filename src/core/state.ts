@@ -13,7 +13,16 @@ import {
 
 export type ScreenPhase = 'title' | 'playing' | 'won' | 'lost';
 export type TitleModal = 'none' | 'heroes' | 'talents' | 'pets' | 'codex' | 'daily';
-export type BattleModal = 'none' | 'levelup' | 'promotion' | 'forge' | 'affix' | 'pause' | 'revive';
+export type BattleModal =
+  | 'none'
+  | 'levelup'
+  | 'promotion'
+  | 'forge'
+  | 'affix'
+  | 'pause'
+  | 'confirm_restart'
+  | 'confirm_quit'
+  | 'revive';
 
 export interface TowerInstance {
   uid: number;
@@ -252,6 +261,8 @@ export interface RuntimeState {
   battleModal: BattleModal;
   modalGuard: number;
   restartGuard: number;
+  /** Start time (ms) of the rewarded ad being shown; null when no ad is active. */
+  adStartedAt: number | null;
   muted: boolean;
   speedMult: 1 | 2;
   endlessMode: boolean;

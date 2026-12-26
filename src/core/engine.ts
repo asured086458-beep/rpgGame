@@ -68,18 +68,88 @@ export function expRequiredForLevel(level: number): number {
   return Math.round(215 + (level - 10) * 48);
 }
 
+/** An ad that covered the screen longer than this ends in the pause menu instead of live combat. */
+const AD_RESUME_PAUSE_MS = 1000;
+
+/**
+ * Shows a rewarded ad and freezes the simulation until the host reports that it closed.
+ * Hosts that return no promise (e.g. the studio preview) grant the reward synchronously.
+ */
 export function watchRewardAd(state: RuntimeState, slot: string, onReward: () => void): void {
+  if (state.adStartedAt !== null) return;
   const winAny = typeof window !== 'undefined' ? (window as unknown as Record<string, unknown>) : {};
   const gameObj = (winAny.GAME as Record<string, unknown> | undefined) || {};
-  const fn = gameObj.watchRewardedAd as ((s: string, cb: () => void) => void) | undefined;
-  if (typeof fn === 'function') {
-    fn(slot, () => {
-      onReward();
-    });
-  } else {
+  const fn = gameObj.watchRewardedAd as ((s: string, cb: () => void) => unknown) | undefined;
+  if (typeof fn !== 'function') {
     showToast(state, '首发限免：奖励已直接发放！');
     onReward();
+    return;
   }
+
+  const startedAt = Date.now();
+  state.adStartedAt = startedAt;
+  const finish = () => {
+    // Ignore a late close event of an ad that was already dismissed
+    if (state.adStartedAt === startedAt) endRewardAd(state);
+  };
+  try {
+    const pending = fn(slot, () => onReward()) as PromiseLike<unknown> | undefined;
+    if (pending && typeof pending.then === 'function') pending.then(finish, finish);
+    else finish();
+  } catch {
+    finish();
+    showToast(state, '广告暂未就绪，请稍后再试');
+  }
+}
+
+/** Unfreezes the simulation after an ad; a long ad resumes into the pause menu. */
+export function endRewardAd(state: RuntimeState): void {
+  if (state.adStartedAt === null) return;
+  const elapsedMs = Date.now() - state.adStartedAt;
+  state.adStartedAt = null;
+  if (elapsedMs > AD_RESUME_PAUSE_MS) autoPauseMatch(state);
+}
+
+/** Opens a player-requested window; never replaces a window that is already open. */
+export function openBattleModal(state: RuntimeState, modal: 'forge' | 'affix' | 'pause'): boolean {
+  if (state.phase !== 'playing' || state.battleModal !== 'none') return false;
+  state.drag = null;
+  state.battleModal = modal;
+  state.modalGuard = 0.15;
+  return true;
+}
+
+/** Closes optional windows only; card, promotion and revive choices must be answered. */
+export function closeBattleModal(state: RuntimeState): boolean {
+  switch (state.battleModal) {
+    case 'confirm_restart':
+    case 'confirm_quit':
+      state.battleModal = 'pause';
+      state.modalGuard = 0.15;
+      return true;
+    case 'forge':
+    case 'affix':
+    case 'pause':
+      state.battleModal = 'none';
+      return true;
+    default:
+      return false;
+  }
+}
+
+/** Second step before abandoning a match from the pause menu. */
+export function askAbandonMatch(state: RuntimeState, kind: 'confirm_restart' | 'confirm_quit'): boolean {
+  if (state.phase !== 'playing' || state.battleModal !== 'pause') return false;
+  state.battleModal = kind;
+  // The confirm button appears where the menu button was: swallow a double tap
+  state.modalGuard = 0.5;
+  return true;
+}
+
+/** Called when the app goes to background: drops any drag and pauses live combat. */
+export function autoPauseMatch(state: RuntimeState): void {
+  state.drag = null;
+  openBattleModal(state, 'pause');
 }
 
 export function showToast(state: RuntimeState, text: string): void {
@@ -244,8 +314,9 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     battleModal: 'none',
     modalGuard: 0,
     restartGuard: 0,
-    muted: false,
-    speedMult: 1,
+    adStartedAt: null,
+    muted: save.settings.muted,
+    speedMult: save.settings.speedMult,
     endlessMode: rules.endless > 0,
     trialHeroId: null,
     fps: 60,
@@ -622,22 +693,27 @@ export function mergeOrSwapTowers(
   return true;
 }
 
+// Soldiers follow their barracks in both directions of a swap; otherwise the soldiers of the
+// displaced barracks stay orphaned and it keeps recruiting beyond its cap.
 function reassignBarracksSoldiers(
   state: RuntimeState,
   fromIdx: number,
   toIdx: number,
   L: LayoutMetrics,
 ): void {
-  const targetSlot = L.towerSlots[toIdx];
-  if (!targetSlot) return;
   for (const s of state.soldiers) {
-    if (s.towerSlotIndex === fromIdx) {
-      s.towerSlotIndex = toIdx;
-      const lane = targetSlot.coveredLanes[0];
-      s.lane = lane;
-      s.homeX = L.laneCenters[lane];
-      s.homeY = Math.min(L.heroY - 34, targetSlot.cy + 14);
-    }
+    let newIdx: number;
+    if (s.towerSlotIndex === fromIdx) newIdx = toIdx;
+    else if (s.towerSlotIndex === toIdx) newIdx = fromIdx;
+    else continue;
+
+    const slot = L.towerSlots[newIdx];
+    if (!slot) continue;
+    s.towerSlotIndex = newIdx;
+    const lane = slot.coveredLanes[0];
+    s.lane = lane;
+    s.homeX = L.laneCenters[lane];
+    s.homeY = Math.min(L.heroY - 34, slot.cy + 14);
   }
 }
 
@@ -1345,6 +1421,32 @@ function finishWaveAndSettleInterest(
   state.prepTimer = state.rules.prepSeconds;
 }
 
+function computeMatchMerit(state: RuntimeState, wavesCleared: number, won: boolean): number {
+  const diff = DIFFICULTIES[Math.max(0, Math.min(4, state.save.selectedDiff - 1))];
+  return Math.round((wavesCleared * 6 + (won ? 45 : 0) + state.challengesWon * 14) * diff.rewardMult);
+}
+
+/**
+ * Merit paid when the player leaves a running match. Unlike a defeat there is no minimum
+ * payout, so leaving on wave 1 is worth nothing and cannot be farmed.
+ */
+export function getAbandonMerit(state: RuntimeState): number {
+  return computeMatchMerit(state, Math.max(0, state.wave - 1), false);
+}
+
+/** Ends a running match from the pause menu, pays the earned merit and returns to the title. */
+export function abandonMatch(state: RuntimeState): number {
+  if (state.phase !== 'playing') return 0;
+  const merit = getAbandonMerit(state);
+  state.save.merit += merit;
+  state.phase = 'title';
+  state.titleModal = 'none';
+  state.battleModal = 'none';
+  state.drag = null;
+  persistSaveData(state.save);
+  return merit;
+}
+
 export function concludeMatch(
   state: RuntimeState,
   won: boolean,
@@ -1358,11 +1460,7 @@ export function concludeMatch(
   state.trialHeroId = null;
 
   const wavesCleared = won ? state.wave : Math.max(0, state.wave - 1);
-  const diff = DIFFICULTIES[Math.max(0, Math.min(4, state.save.selectedDiff - 1))];
-  const rawMerit = Math.max(
-    12,
-    Math.round((wavesCleared * 6 + (won ? 45 : 0) + state.challengesWon * 14) * diff.rewardMult),
-  );
+  const rawMerit = Math.max(12, computeMatchMerit(state, wavesCleared, won));
 
   state.save.merit += rawMerit;
   if (won && !state.endlessMode) {
@@ -1437,7 +1535,7 @@ export function updateSimulation(
     if (state.effects[i].age >= state.effects[i].life) state.effects.splice(i, 1);
   }
 
-  if (state.phase !== 'playing') return;
+  if (state.phase !== 'playing' || state.adStartedAt !== null) return;
 
   // 若无拖拽操作且有待结算的10级流派觉醒或升级三选一，自动弹出卡片选择并安全暂停战斗
   if (state.battleModal === 'none' && !state.drag) {
@@ -1500,9 +1598,10 @@ export function updateSimulation(
   // 5. 更新三路敌军推进、词缀技能、实体阻挡交战与叩击城门
   updateEnemies(state, dt, L, emitPhase);
 
-  // 6. 检查本波肃清
+  // 6. 检查本波肃清 (a wave is never cleared while the gate is down and waiting for a revive)
   if (
     state.phase === 'playing' &&
+    state.gateHp > 0 &&
     state.subPhase === 'combat' &&
     state.spawnQueue.length === 0 &&
     state.enemies.length === 0
@@ -2581,6 +2680,7 @@ function damageCityGate(
 
   if (state.gateHp <= 0) {
     if (!state.reviveUsed) {
+      state.drag = null;
       state.battleModal = 'revive';
       state.modalGuard = 0.35;
     } else {
@@ -2591,6 +2691,7 @@ function damageCityGate(
 
 export function reviveCityGateByAd(state: RuntimeState, L: LayoutMetrics): void {
   watchRewardAd(state, 'revive', () => {
+    if (state.phase !== 'playing' || state.battleModal !== 'revive') return;
     state.reviveUsed = true;
     state.gateHp = Math.round(state.gateMaxHp * 0.55);
     state.hero.respawnTimer = 0;

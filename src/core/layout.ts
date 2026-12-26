@@ -167,6 +167,9 @@ export function createEmptyLayout(): LayoutMetrics {
   };
 }
 
+/** Shortest logical height that still fits the HUD, three tower rows, cabins and dock. */
+const MIN_LOGICAL_H = 680;
+
 export function computeLayoutMetrics(canvas: HTMLCanvasElement, L: LayoutMetrics): void {
   const cssW = (typeof window !== 'undefined' && window.innerWidth) || canvas.clientWidth || 390;
   const cssH = (typeof window !== 'undefined' && window.innerHeight) || canvas.clientHeight || 844;
@@ -182,10 +185,12 @@ export function computeLayoutMetrics(canvas: HTMLCanvasElement, L: LayoutMetrics
   L.dpr = dpr;
 
   if (cssH >= cssW * 1.12) {
+    // Fit the width; on screens too short for the layout fit the height and center instead,
+    // so the bottom dock is never cropped
     L.W = 390;
-    L.scale = cssW / L.W;
-    L.H = Math.max(760, cssH / L.scale);
-    L.ox = 0;
+    L.scale = Math.min(cssW / L.W, cssH / MIN_LOGICAL_H);
+    L.H = cssH / L.scale;
+    L.ox = (cssW - L.W * L.scale) * 0.5;
     L.oy = 0;
   } else {
     L.W = 390;
@@ -207,7 +212,7 @@ export function computeLayoutMetrics(canvas: HTMLCanvasElement, L: LayoutMetrics
   L.capRight = clamp(toX(raw.capsule ? raw.capsule.right : cssW - 12), 320, L.W - 4);
 
   const rawTopHud = toY(raw.topHudY || (raw.capsule ? raw.capsule.bottom + 8 : 91));
-  L.hudTop = Math.max(L.capBottom + 8, rawTopHud, 90);
+  L.hudTop = Math.max(L.capBottom + 8, rawTopHud);
 
   // 左上角轻控制栏（严格限制在 x <= 276，绝不触碰右侧胶囊安全区 x >= 291）
   const topY = L.capTop + 1;
@@ -288,8 +293,47 @@ export function computeLayoutMetrics(canvas: HTMLCanvasElement, L: LayoutMetrics
   }
   L.towerSlots = slots;
 
-  // 提前开波战鼓按钮位于山门下方中央
-  L.btnEarlyWave = { x: L.W * 0.5 - 70, y: L.spawnY + 8, w: 140, h: 26 };
+  // Early-wave button sits on the middle spawn gate, clear of the first tower row
+  L.btnEarlyWave = { x: L.W * 0.5 - 76, y: L.battleTop + 4, w: 152, h: 32 };
+}
+
+/**
+ * Smallest touch area in logical px (44 real px on a 375-wide screen); smaller buttons accept
+ * near misses up to it.
+ */
+export const MIN_TOUCH_SIZE = 46;
+
+/**
+ * Finds the pressed target. 'exact' tests the drawn rectangles, topmost first. 'near' grows
+ * small rectangles to MIN_TOUCH_SIZE and picks the closest one.
+ */
+export function pickHitTarget<T extends { rect: Rect }>(
+  targets: readonly T[],
+  px: number,
+  py: number,
+  mode: 'exact' | 'near',
+): T | null {
+  if (mode === 'exact') {
+    for (let i = targets.length - 1; i >= 0; i--) {
+      if (pointInRect(px, py, targets[i].rect, 2)) return targets[i];
+    }
+    return null;
+  }
+  let best: T | null = null;
+  let bestDist = Infinity;
+  for (const t of targets) {
+    const r = t.rect;
+    const dx = Math.max(r.x - px, px - r.x - r.w, 0);
+    const dy = Math.max(r.y - py, py - r.y - r.h, 0);
+    if (dx > Math.max(0, (MIN_TOUCH_SIZE - r.w) * 0.5)) continue;
+    if (dy > Math.max(0, (MIN_TOUCH_SIZE - r.h) * 0.5)) continue;
+    const dist = Math.hypot(dx, dy);
+    if (dist < bestDist) {
+      bestDist = dist;
+      best = t;
+    }
+  }
+  return best;
 }
 
 export function pointInRect(px: number, py: number, r: Rect, pad = 0): boolean {
