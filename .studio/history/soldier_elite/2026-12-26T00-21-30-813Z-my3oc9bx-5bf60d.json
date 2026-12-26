@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-26T00:21:30.813Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/soldier_elite/2026-12-26T00-21-30-813Z-my3oc9bx-5bf60d-soldier_elite.png",
+  "spec": {
+    "file": "assets/soldier_elite.png",
+    "label": "白毦重甲卫",
+    "size": [
+      320,
+      320
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "soldier_elite",
+    "file": "assets/soldier_elite.png",
+    "source": "edited",
+    "appliedAt": "2026-12-25T23:54:22.721Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "d37678b8bf16172d725b243c750e88087635312a5aee8d20664219ea298123b9"
+  }
+}

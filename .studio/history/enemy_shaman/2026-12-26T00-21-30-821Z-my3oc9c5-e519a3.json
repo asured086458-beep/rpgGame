@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-26T00:21:30.821Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/enemy_shaman/2026-12-26T00-21-30-821Z-my3oc9c5-e519a3-enemy_shaman.png",
+  "spec": {
+    "file": "assets/enemy_shaman.png",
+    "label": "冥咒巫医",
+    "size": [
+      320,
+      320
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "enemy_shaman",
+    "file": "assets/enemy_shaman.png",
+    "source": "edited",
+    "appliedAt": "2026-12-25T23:54:22.722Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "48daa05289784c5d43f9f20f4bffbc4b91dfae78065b1677cc72de5a21bc0448"
+  }
+}

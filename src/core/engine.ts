@@ -20,10 +20,12 @@ import { LayoutMetrics } from './layout';
 import {
   EnemyUnit,
   HeroRuntime,
+  ImpactEffect,
+  Projectile,
+  ProjectileKind,
   RuntimeState,
   SoldierUnit,
   SpawnQueueItem,
-  TowerInstance,
 } from './state';
 
 let nextUid = 1;
@@ -124,6 +126,84 @@ export function addParticles(
   }
 }
 
+export function addImpactEffect(
+  state: RuntimeState,
+  kind: ImpactEffect['kind'],
+  x: number,
+  y: number,
+  radius: number,
+  color: string,
+  life = 0.36,
+  angle = 0,
+): void {
+  if (state.effects.length >= 42) {
+    state.effects.shift();
+  }
+  state.effects.push({ kind, x, y, radius, angle, color, age: 0, life });
+}
+
+interface SpawnProjectileOpts {
+  x: number;
+  y: number;
+  tx: number;
+  ty: number;
+  targetUid: number | null;
+  speed: number;
+  damage: number;
+  damageType: DamageType;
+  splashRadius: number;
+  color: string;
+  kind: ProjectileKind;
+  star: number;
+  arcHeight?: number;
+  spinSpeed?: number;
+  pierceLeft?: number;
+  chainBounces?: number;
+  applyFreezeChance?: number;
+  applyPoisonStacks?: number;
+  applyStun?: number;
+  applyVuln?: number;
+  fromHero?: boolean;
+}
+
+function spawnProjectile(state: RuntimeState, opts: SpawnProjectileOpts): void {
+  if (state.projectiles.length >= 96) return;
+  const totalDist = Math.max(12, Math.hypot(opts.tx - opts.x, opts.ty - opts.y));
+  const angle = Math.atan2(opts.ty - opts.y, opts.tx - opts.x);
+  state.projectiles.push({
+    x: opts.x,
+    y: opts.y,
+    groundX: opts.x,
+    groundY: opts.y,
+    startX: opts.x,
+    startY: opts.y,
+    tx: opts.tx,
+    ty: opts.ty,
+    targetUid: opts.targetUid,
+    speed: opts.speed,
+    traveled: 0,
+    totalDist,
+    arcHeight: opts.arcHeight || 0,
+    angle,
+    spin: 0,
+    spinSpeed: opts.spinSpeed || 0,
+    trailTimer: 0,
+    damage: opts.damage,
+    damageType: opts.damageType,
+    splashRadius: opts.splashRadius,
+    color: opts.color,
+    kind: opts.kind,
+    star: opts.star,
+    pierceLeft: opts.pierceLeft || 0,
+    chainBounces: opts.chainBounces || 0,
+    applyFreezeChance: opts.applyFreezeChance || 0,
+    applyPoisonStacks: opts.applyPoisonStacks || 0,
+    applyStun: opts.applyStun || 0,
+    applyVuln: opts.applyVuln || 0,
+    fromHero: !!opts.fromHero,
+  });
+}
+
 function createInitialHero(heroId: HeroId, L: LayoutMetrics): HeroRuntime {
   const def = HEROES[heroId];
   return {
@@ -192,6 +272,7 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     spawnQueue: [],
     spawnClock: 0,
     projectiles: [],
+    effects: [],
     arcs: [],
     particles: [],
     floaters: [],
@@ -375,6 +456,7 @@ export function startNewMatch(
   state.spawnQueue = [];
   state.spawnClock = 0;
   state.projectiles = [];
+  state.effects = [];
   state.arcs = [];
   state.particles = [];
   state.floaters = [];
@@ -466,6 +548,8 @@ export function summonRandomTower(state: RuntimeState, L: LayoutMetrics, free = 
     cooldown: towerId === 'barracks' ? 0.5 : 0.2,
     shotCount: 0,
     recoil: 0,
+    muzzleFlash: 0,
+    fireAngle: Math.PI * 0.5,
   };
 
   const slot = L.towerSlots[slotIndex];
@@ -551,7 +635,7 @@ function reassignBarracksSoldiers(
       s.towerSlotIndex = toIdx;
       const lane = targetSlot.coveredLanes[0];
       s.lane = lane;
-      s.x = L.laneCenters[lane];
+      s.homeX = L.laneCenters[lane];
       s.homeY = Math.min(L.heroY - 34, targetSlot.cy + 14);
     }
   }
@@ -769,28 +853,23 @@ export function triggerHeroUltimate(state: RuntimeState, L: LayoutMetrics): bool
       const lane = target ? target.lane : i % 3;
       const tx = target ? target.x : L.laneCenters[lane];
       const ty = target ? target.y : L.spawnY + 80 + (i % 5) * 45;
-      if (state.projectiles.length < 90) {
-        state.projectiles.push({
-          x: L.laneCenters[lane] + (Math.random() - 0.5) * 26,
-          y: L.battleTop + 8,
-          tx,
-          ty,
-          targetUid: target ? target.uid : null,
-          speed: 440 + (i % 4) * 35,
-          damage: perArrowDmg,
-          damageType: 'physical',
-          splashRadius: 28,
-          color: PALETTE.coral,
-          kind: 'arrow',
-          star: 3,
-          pierceLeft: 0,
-          applyFreezeChance: 0,
-          applyPoisonStacks: hero.promotion === 'duying' ? 2 : 0,
-          applyStun: 0,
-          applyVuln: 0.3,
-          fromHero: true,
-        });
-      }
+      spawnProjectile(state, {
+        x: L.laneCenters[lane] + (Math.random() - 0.5) * 26,
+        y: L.battleTop + 8,
+        tx,
+        ty,
+        targetUid: target ? target.uid : null,
+        speed: 440 + (i % 4) * 35,
+        damage: perArrowDmg,
+        damageType: 'physical',
+        splashRadius: 28,
+        color: hero.promotion === 'duying' ? PALETTE.poisonMoss : PALETTE.coral,
+        kind: hero.promotion === 'duying' ? 'venom_dagger' : 'arrow',
+        star: 3,
+        applyPoisonStacks: hero.promotion === 'duying' ? 2 : 0,
+        applyVuln: 0.3,
+        fromHero: true,
+      });
     }
     addFloater(state, hero.x, hero.y - 24, '漫天箭雨！', PALETTE.coralDark, 14);
     return true;
@@ -949,6 +1028,9 @@ function spawnEnemyFromItem(state: RuntimeState, item: SpawnQueueItem, L: Layout
     vulnBonus: 0,
     hurtFlash: 0,
     wobble: Math.random() * 6.28,
+    walkPhase: Math.random() * 4,
+    isMoving: true,
+    attackAnimTimer: 0,
     blockedByHero: false,
     blockedBySoldierId: null,
     rewardGold: b.gold,
@@ -1143,6 +1225,9 @@ function handleEnemyDeath(
         vulnBonus: 0,
         hurtFlash: 0,
         wobble: Math.random() * 6,
+        walkPhase: Math.random() * 4,
+        isMoving: true,
+        attackAnimTimer: 0,
         blockedByHero: false,
         blockedBySoldierId: null,
         rewardGold: 2,
@@ -1346,6 +1431,10 @@ export function updateSimulation(
   for (let i = state.arcs.length - 1; i >= 0; i--) {
     state.arcs[i].age += rawDt;
     if (state.arcs[i].age >= state.arcs[i].life) state.arcs.splice(i, 1);
+  }
+  for (let i = state.effects.length - 1; i >= 0; i--) {
+    state.effects[i].age += rawDt;
+    if (state.effects[i].age >= state.effects[i].life) state.effects.splice(i, 1);
   }
 
   if (state.phase !== 'playing') return;
@@ -1606,6 +1695,17 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
     if (hero.promotion === 'mingwang' && hitCnt > 0) {
       hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.025);
     }
+    const slashAng = Math.atan2(bestTarget.y - hero.y, bestTarget.x - hero.x);
+    addImpactEffect(
+      state,
+      'crescent_slash',
+      hero.x + Math.cos(slashAng) * 14,
+      hero.y + Math.sin(slashAng) * 14,
+      hero.promotion === 'liedi' ? 62 : 40,
+      hero.promotion === 'mingwang' ? PALETTE.gold : PALETTE.coral,
+      0.26,
+      slashAng,
+    );
     addParticles(state, bestTarget.x, bestTarget.y, PALETTE.coral, 6);
     sfx.play('hit');
     return;
@@ -1620,11 +1720,11 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
       (hero.promotion === 'zhuifeng' && isCrit ? 1 : 0);
     const poisonAdd =
       (hero.promotion === 'duying' ? 2 : 0) + getCardStack(state, 'rg_6');
+    const projKind: ProjectileKind = hero.promotion === 'duying' ? 'venom_dagger' : 'arrow';
 
     for (let a = 0; a < arrowCount; a++) {
-      if (state.projectiles.length >= 90) break;
-      state.projectiles.push({
-        x: hero.x + (a - (arrowCount - 1) * 0.5) * 9,
+      spawnProjectile(state, {
+        x: hero.x + (a - (arrowCount - 1) * 0.5) * 10,
         y: hero.y - 12,
         tx: bestTarget.x,
         ty: bestTarget.y,
@@ -1633,14 +1733,11 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
         damage: perDmg,
         damageType: 'physical',
         splashRadius: 0,
-        color: isCrit ? PALETTE.gold : PALETTE.coral,
-        kind: 'arrow',
-        star: 2,
+        color: hero.promotion === 'duying' ? PALETTE.poisonMoss : isCrit ? PALETTE.gold : PALETTE.coral,
+        kind: projKind,
+        star: isCrit || hero.promotion ? 3 : 2,
         pierceLeft: pierce,
-        applyFreezeChance: 0,
         applyPoisonStacks: poisonAdd,
-        applyStun: 0,
-        applyVuln: 0,
         fromHero: true,
       });
     }
@@ -1648,7 +1745,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
     return;
   }
 
-  // 玄雷方士普攻
+  // 玄雷方士普攻：雷法真人射出金雷八卦珠触发闪电链；冰魄术士射出青玉冰晶梭；常态发射朱砂灵符球
   const isStarBlast = getCardStack(state, 'mg_9') > 0 && hero.shotCount % 4 === 0;
   const isCrit = Math.random() < critRate;
   const spellDmg = Math.round(
@@ -1660,25 +1757,39 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
   );
 
   if (hero.promotion === 'leifa') {
-    castChainLightning(state, hero.x, hero.y - 14, bestTarget, spellDmg, 4, true, L);
-  } else if (state.projectiles.length < 90) {
-    state.projectiles.push({
+    spawnProjectile(state, {
       x: hero.x,
       y: hero.y - 14,
       tx: bestTarget.x,
       ty: bestTarget.y,
       targetUid: bestTarget.uid,
-      speed: 350,
+      speed: 430,
+      damage: spellDmg,
+      damageType: 'magic',
+      splashRadius: 0,
+      color: PALETTE.gold,
+      kind: 'thunder_orb',
+      star: 3,
+      spinSpeed: 8,
+      chainBounces: 4,
+      applyVuln: 0.25,
+      fromHero: true,
+    });
+  } else {
+    spawnProjectile(state, {
+      x: hero.x,
+      y: hero.y - 14,
+      tx: bestTarget.x,
+      ty: bestTarget.y,
+      targetUid: bestTarget.uid,
+      speed: 355,
       damage: spellDmg,
       damageType: 'magic',
       splashRadius: Math.round(54 * (1 + getCardStack(state, 'mg_1') * 0.35)),
       color: hero.promotion === 'bingpo' ? PALETTE.frostJade : PALETTE.coral,
-      kind: hero.promotion === 'bingpo' ? 'ice' : 'mage',
-      star: hero.promotion === 'bingpo' ? 3 : 2,
-      pierceLeft: 0,
+      kind: hero.promotion === 'bingpo' ? 'ice' : 'talisman',
+      star: hero.promotion || isStarBlast ? 3 : 2,
       applyFreezeChance: hero.promotion === 'bingpo' ? 0.28 : 0,
-      applyPoisonStacks: 0,
-      applyStun: 0,
       applyVuln: getCardStack(state, 'mg_4') > 0 ? 0.22 : 0,
       fromHero: true,
     });
@@ -1835,6 +1946,7 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
     const t = state.towers[i];
     if (!t) continue;
     if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 4);
+    if (t.muzzleFlash > 0) t.muzzleFlash = Math.max(0, t.muzzleFlash - dt);
     const slot = L.towerSlots[i];
     if (!slot) continue;
     const def = TOWERS[t.id];
@@ -1858,12 +1970,11 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
     t.cooldown -= dt * spdMult;
     if (t.cooldown > 0) continue;
 
-    // 兵营独立刷新驻道卫兵
+    // 兵营独立派遣卫兵：从营帐大门生成，迈步跑入相邻车道驻防点
     if (t.id === 'barracks') {
       t.cooldown = def.atkInterval;
       const owned = state.soldiers.filter((s) => s.towerSlotIndex === i);
       if (owned.length < 2) {
-        // 优先派往有敌人的相邻车道
         let chosenLane = slot.coveredLanes[owned.length % slot.coveredLanes.length];
         if (slot.coveredLanes.length > 1) {
           const c0 = state.enemies.filter((e) => e.lane === slot.coveredLanes[0]).length;
@@ -1880,13 +1991,15 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
             (1 + getCardStack(state, 'cm_5') * 0.3),
         );
         const atk = Math.round(def.baseAtk * starMult * barracksTalent * (elite ? 1.45 : 1) * globalDmgMult);
+        const homeX = L.laneCenters[chosenLane] + (owned.length === 0 ? -6 : 6);
         const homeY = Math.min(L.heroY - 32, slot.cy + 16 + owned.length * 16);
         state.soldiers.push({
           uid: allocUid(),
           towerSlotIndex: i,
           lane: chosenLane,
-          x: L.laneCenters[chosenLane] + (owned.length === 0 ? -6 : 6),
-          y: homeY,
+          x: slot.cx,
+          y: slot.cy + 10,
+          homeX,
           homeY,
           hp: maxHp,
           maxHp,
@@ -1895,8 +2008,14 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
           blockCap: elite ? 3 : 2,
           elite,
           hurtFlash: 0,
+          walkPhase: 0,
+          isMoving: true,
+          attackAnimTimer: 0,
         });
         t.recoil = 1;
+        t.muzzleFlash = 0.28;
+        t.fireAngle = Math.atan2(homeY - (slot.cy + 10), homeX - slot.cx);
+        addParticles(state, slot.cx, slot.cy + 10, PALETTE.canvas, 4, 42);
       }
       continue;
     }
@@ -1927,6 +2046,8 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
     t.cooldown = def.atkInterval;
     t.shotCount += 1;
     t.recoil = 1;
+    t.muzzleFlash = 0.22;
+    t.fireAngle = Math.atan2(target.y - (slot.cy - 8), target.x - slot.cx);
 
     const flankBonus = slot.coveredLanes.length === 1 ? 1.12 : 1.0;
     const typeTalent = def.damageType === 'physical' ? physTalent : magicTalent;
@@ -1937,16 +2058,32 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
     if (t.id === 'thunder') {
       const bounces = def.chainCount + (t.star >= 3 ? 2 : 0);
       const vuln = t.star >= 3 ? 0.15 : getCardStack(state, 'mg_4') > 0 ? 0.22 : 0;
-      castChainLightning(state, slot.cx, slot.cy - 8, target, dmg, bounces, false, L, vuln);
+      spawnProjectile(state, {
+        x: slot.cx,
+        y: slot.cy - 10,
+        tx: target.x,
+        ty: target.y,
+        targetUid: target.uid,
+        speed: 420,
+        damage: dmg,
+        damageType: 'magic',
+        splashRadius: 0,
+        color: PALETTE.gold,
+        kind: 'thunder_orb',
+        star: t.star,
+        spinSpeed: 7.5,
+        chainBounces: bounces,
+        applyVuln: vuln,
+        fromHero: false,
+      });
+      sfx.play('shoot');
       continue;
     }
-
-    if (state.projectiles.length >= 90) continue;
 
     if (t.id === 'arrow') {
       const heavyShot = t.star >= 3 && t.shotCount % 3 === 0;
       if (heavyShot) dmg = Math.round(dmg * 1.85);
-      state.projectiles.push({
+      spawnProjectile(state, {
         x: slot.cx,
         y: slot.cy - 8,
         tx: target.x,
@@ -1958,85 +2095,74 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
         splashRadius: 0,
         color: heavyShot ? PALETTE.gold : PALETTE.woodDark,
         kind: 'arrow',
-        star: t.star,
-        pierceLeft: 0,
-        applyFreezeChance: 0,
-        applyPoisonStacks: 0,
-        applyStun: 0,
-        applyVuln: 0,
+        star: heavyShot ? Math.max(3, t.star) : t.star,
         fromHero: false,
       });
       sfx.play('shoot');
     } else if (t.id === 'cannon') {
-      state.projectiles.push({
+      spawnProjectile(state, {
         x: slot.cx,
-        y: slot.cy - 10,
+        y: slot.cy - 12,
         tx: target.x,
         ty: target.y,
         targetUid: null,
-        speed: 265,
+        speed: 255,
         damage: dmg,
         damageType: 'physical',
         splashRadius: def.splashRadius,
         color: PALETTE.coral,
         kind: 'cannon',
         star: t.star,
-        pierceLeft: 0,
-        applyFreezeChance: 0,
-        applyPoisonStacks: 0,
+        arcHeight: 54,
+        spinSpeed: 6.2,
         applyStun: t.star >= 3 ? 0.45 : 0,
-        applyVuln: 0,
         fromHero: false,
       });
+      addParticles(state, slot.cx, slot.cy - 12, PALETTE.canvas, 4, 38);
       sfx.play('cannon');
     } else if (t.id === 'ice') {
-      state.projectiles.push({
+      spawnProjectile(state, {
         x: slot.cx,
-        y: slot.cy - 8,
+        y: slot.cy - 10,
         tx: target.x,
         ty: target.y,
         targetUid: target.uid,
-        speed: 330,
+        speed: 335,
         damage: dmg,
         damageType: 'magic',
         splashRadius: def.splashRadius,
         color: PALETTE.frostJade,
         kind: 'ice',
         star: t.star,
-        pierceLeft: 0,
         applyFreezeChance: t.star >= 3 ? 0.25 : 0,
-        applyPoisonStacks: 0,
-        applyStun: 0,
         applyVuln: t.star >= 3 ? 0.15 : 0,
         fromHero: false,
       });
       sfx.play('shoot');
     } else if (t.id === 'poison') {
-      state.projectiles.push({
+      spawnProjectile(state, {
         x: slot.cx,
-        y: slot.cy - 8,
+        y: slot.cy - 10,
         tx: target.x,
         ty: target.y,
-        targetUid: target.uid,
-        speed: 310,
+        targetUid: null,
+        speed: 295,
         damage: dmg,
         damageType: 'magic',
         splashRadius: def.splashRadius,
         color: PALETTE.poisonMoss,
         kind: 'poison',
         star: t.star,
-        pierceLeft: 0,
-        applyFreezeChance: 0,
+        arcHeight: 34,
+        spinSpeed: 7.2,
         applyPoisonStacks: t.star >= 3 ? 2 : 1,
-        applyStun: 0,
-        applyVuln: 0,
         fromHero: false,
       });
       sfx.play('shoot');
     }
   }
 
-  // 更新兵营卫兵近战与存活
+  // 更新兵营卫兵奔赴驻点与近战挥砍
   for (let i = state.soldiers.length - 1; i >= 0; i--) {
     const s = state.soldiers[i];
     if (s.hp <= 0) {
@@ -2047,16 +2173,46 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
       continue;
     }
     if (s.hurtFlash > 0) s.hurtFlash = Math.max(0, s.hurtFlash - dt);
+    if (s.attackAnimTimer > 0) s.attackAnimTimer = Math.max(0, s.attackAnimTimer - dt);
     s.atkCooldown -= dt;
-    if (s.atkCooldown <= 0) {
-      const foe = state.enemies.find(
-        (e) => !e.isFlying && e.lane === s.lane && Math.abs(e.y - s.y) <= 34,
-      );
-      if (foe) {
+
+    const foe = state.enemies.find(
+      (e) => !e.isFlying && e.lane === s.lane && Math.hypot(e.x - s.x, e.y - s.y) <= 32,
+    );
+    if (foe) {
+      s.isMoving = false;
+      if (s.atkCooldown <= 0) {
         s.atkCooldown = 0.95;
+        s.attackAnimTimer = 0.34;
+        addImpactEffect(
+          state,
+          'melee_clash',
+          (s.x + foe.x) * 0.5,
+          (s.y + foe.y) * 0.5,
+          15,
+          s.elite ? PALETTE.gold : PALETTE.creamSoft,
+          0.18,
+        );
         applyDamageToEnemy(state, foe, s.atk, 'physical', L, false);
+      }
+    } else {
+      const dx = s.homeX - s.x;
+      const dy = s.homeY - s.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 2.2) {
+        const runStep = Math.min(dist, 118 * dt);
+        const prevStep = Math.floor(s.walkPhase);
+        s.x += (dx / dist) * runStep;
+        s.y += (dy / dist) * runStep;
+        s.isMoving = true;
+        s.walkPhase += dt * 10.5;
+        if (Math.floor(s.walkPhase) !== prevStep && state.particles.length < 105) {
+          addParticles(state, s.x, s.y + 11, PALETTE.canvas, 1, 22);
+        }
       } else {
-        s.y += (s.homeY - s.y) * Math.min(1, dt * 4);
+        s.x = s.homeX;
+        s.y = s.homeY;
+        s.isMoving = false;
       }
     }
   }
@@ -2073,15 +2229,86 @@ function updateProjectiles(state: RuntimeState, dt: number, L: LayoutMetrics): v
       }
     }
 
-    const dx = p.tx - p.x;
-    const dy = p.ty - p.y;
+    const dx = p.tx - p.groundX;
+    const dy = p.ty - p.groundY;
     const dist = Math.hypot(dx, dy);
     const step = p.speed * dt;
+    p.spin += p.spinSpeed * dt;
+    p.trailTimer -= dt;
+
+    if (p.trailTimer <= 0 && state.particles.length < 110) {
+      p.trailTimer = p.star >= 3 ? 0.032 : 0.055;
+      const trailCol =
+        p.star >= 3 && (p.kind === 'arrow' || p.kind === 'thunder_orb')
+          ? PALETTE.gold
+          : p.kind === 'cannon'
+            ? PALETTE.coral
+            : p.kind === 'ice'
+              ? PALETTE.frostJade
+              : p.kind === 'poison' || p.kind === 'venom_dagger'
+                ? PALETTE.mint
+                : p.color;
+      state.particles.push({
+        x: p.x + (Math.random() - 0.5) * 4,
+        y: p.y + (Math.random() - 0.5) * 4,
+        vx: (Math.random() - 0.5) * 14,
+        vy: (Math.random() - 0.5) * 14,
+        r: p.star >= 3 ? 2.8 : 1.9,
+        color: trailCol,
+        age: 0,
+        life: p.star >= 3 ? 0.24 : 0.16,
+      });
+    }
 
     if (dist <= step + 6) {
-      // 命中结算
+      // 金雷八卦珠命中首目标时引爆多段连锁闪电
+      if (p.kind === 'thunder_orb') {
+        const hitTarget =
+          (p.targetUid !== null && state.enemies.find((e) => e.uid === p.targetUid && e.hp > 0)) ||
+          state.enemies.find((e) => e.hp > 0 && Math.hypot(e.x - p.tx, e.y - p.ty) <= 34);
+        addImpactEffect(
+          state,
+          'thunder_burst',
+          p.tx,
+          p.ty,
+          p.star >= 3 ? 34 : 26,
+          PALETTE.gold,
+          0.24,
+        );
+        if (hitTarget) {
+          castChainLightning(
+            state,
+            p.tx,
+            p.ty,
+            hitTarget,
+            p.damage,
+            Math.max(1, p.chainBounces),
+            p.fromHero,
+            L,
+            p.applyVuln,
+          );
+        }
+        state.projectiles.splice(i, 1);
+        continue;
+      }
+
+      // 落地专属爆散特效
+      if (p.kind === 'cannon') {
+        addImpactEffect(state, 'cannon_blast', p.tx, p.ty, p.splashRadius * 0.72, PALETTE.coral, 0.32);
+        addParticles(state, p.tx, p.ty, PALETTE.gold, p.star >= 3 ? 14 : 9, 110);
+      } else if (p.kind === 'poison') {
+        addImpactEffect(state, 'poison_puddle', p.tx, p.ty, p.splashRadius * 0.68, PALETTE.poisonMoss, 1.35);
+        addParticles(state, p.tx, p.ty, PALETTE.mint, 8, 70);
+      } else if (p.kind === 'ice') {
+        addImpactEffect(state, 'ice_shatter', p.tx, p.ty, Math.max(24, p.splashRadius * 0.65), PALETTE.frostJade, 0.28);
+        addParticles(state, p.tx, p.ty, PALETTE.creamSoft, 7, 75);
+      } else if (p.kind === 'talisman') {
+        addImpactEffect(state, 'talisman_seal', p.tx, p.ty, p.splashRadius * 0.65, PALETTE.gold, 0.3);
+        addParticles(state, p.tx, p.ty, PALETTE.coral, 8, 80);
+      }
+
+      // 伤害命中结算
       if (p.splashRadius > 0) {
-        addParticles(state, p.tx, p.ty, p.color, p.kind === 'cannon' ? 10 : 6);
         for (const e of [...state.enemies]) {
           if (e.hp <= 0) continue;
           if (p.kind === 'cannon' && e.isFlying) continue;
@@ -2105,8 +2332,21 @@ function updateProjectiles(state: RuntimeState, dt: number, L: LayoutMetrics): v
       }
       state.projectiles.splice(i, 1);
     } else {
-      p.x += (dx / dist) * step;
-      p.y += (dy / dist) * step;
+      const prevX = p.x;
+      const prevY = p.y;
+      p.groundX += (dx / dist) * step;
+      p.groundY += (dy / dist) * step;
+      p.traveled += step;
+
+      let arcOffset = 0;
+      if (p.arcHeight > 0) {
+        const total = Math.max(p.totalDist, p.traveled + dist);
+        const prog = Math.max(0, Math.min(1, p.traveled / Math.max(1, total)));
+        arcOffset = Math.sin(prog * Math.PI) * p.arcHeight;
+      }
+      p.x = p.groundX;
+      p.y = p.groundY - arcOffset;
+      p.angle = Math.atan2(p.y - prevY, p.x - prevX);
     }
   }
 }
@@ -2162,6 +2402,7 @@ function updateEnemies(
 
     e.wobble += dt * 5;
     if (e.hurtFlash > 0) e.hurtFlash = Math.max(0, e.hurtFlash - dt);
+    if (e.attackAnimTimer > 0) e.attackAnimTimer = Math.max(0, e.attackAnimTimer - dt);
     if (e.vulnTimer > 0) e.vulnTimer = Math.max(0, e.vulnTimer - dt);
     if (e.slowTimer > 0) {
       e.slowTimer = Math.max(0, e.slowTimer - dt);
@@ -2183,11 +2424,12 @@ function updateEnemies(
       }
     }
 
-    // 治疗者词缀脉冲
+    // 治疗者词缀脉冲（切换举杖施法攻击帧）
     if (e.affixes.includes('healer') && e.poisonStacks === 0) {
       e.healCooldown -= dt;
       if (e.healCooldown <= 0) {
         e.healCooldown = 2.1;
+        e.attackAnimTimer = 0.42;
         for (const ally of state.enemies) {
           if (ally.hp > 0 && ally.hp < ally.maxHp && Math.hypot(ally.x - e.x, ally.y - e.y) <= 85) {
             const healAmt = Math.round(ally.maxHp * 0.08);
@@ -2200,10 +2442,12 @@ function updateEnemies(
 
     // 冰封与眩晕硬控
     if (e.freezeTimer > 0) {
+      e.isMoving = false;
       e.freezeTimer = Math.max(0, e.freezeTimer - dt);
       continue;
     }
     if (e.stunTimer > 0) {
+      e.isMoving = false;
       e.stunTimer = Math.max(0, e.stunTimer - dt);
       continue;
     }
@@ -2231,9 +2475,11 @@ function updateEnemies(
     }
 
     if (blockingSoldier) {
+      e.isMoving = false;
       e.atkCooldown -= dt;
       if (e.atkCooldown <= 0) {
         e.atkCooldown = 1.05;
+        e.attackAnimTimer = 0.36;
         const dmgMult = hasEquipSet(state, 'zhenyue') ? 0.7 : 1.0;
         blockingSoldier.hp -= Math.max(1, Math.round(e.atk * dmgMult));
         blockingSoldier.hurtFlash = 0.14;
@@ -2252,16 +2498,27 @@ function updateEnemies(
     }
 
     if (e.blockedByHero && heroCanBlock) {
+      e.isMoving = false;
       e.atkCooldown -= dt;
       const slowAtk = hero.id === 'shield' && getCardStack(state, 'sh_7') > 0 ? 1.28 : 1.0;
       if (e.atkCooldown <= 0) {
         e.atkCooldown = 1.05 * slowAtk;
+        e.attackAnimTimer = 0.36;
+        addImpactEffect(
+          state,
+          'melee_clash',
+          (e.x + hero.x) * 0.5,
+          (e.y + hero.y) * 0.5,
+          16,
+          PALETTE.coral,
+          0.18,
+        );
         applyDamageToHero(state, e.atk, L, false);
       }
       continue;
     }
 
-    // 向前推进冲向城门
+    // 向前推进冲向城门（驱动 4 拍行走序列帧循环 + 重步烟尘）
     let moveSlow = e.slowFactor;
     if (heroCanBlock && e.lane === hero.lane) {
       if (state.petId === 'baihu') {
@@ -2277,17 +2534,29 @@ function updateEnemies(
     }
 
     const effSpeed = e.speed * (1 - Math.min(0.75, moveSlow));
+    const prevStep = Math.floor(e.walkPhase);
+    e.isMoving = true;
+    e.walkPhase += dt * (4.6 + effSpeed * 0.095);
     e.y += effSpeed * dt;
     e.x += (L.laneCenters[e.lane] - e.x) * Math.min(1, dt * 4);
+
+    if (!e.isFlying && Math.floor(e.walkPhase) !== prevStep && state.particles.length < 105) {
+      const heavy = e.archetype === 'brute' || e.isElite || e.isBoss;
+      if (heavy || Math.floor(e.walkPhase) % 2 === 0) {
+        addParticles(state, e.x, e.y + 13, PALETTE.canvas, heavy ? 2 : 1, heavy ? 34 : 18);
+      }
+    }
 
     // 抵达城门扣减城防生命
     if (e.y >= L.gateY - 6) {
       if (e.isBoss) {
-        // Boss 驻留城门前持续猛砸城门
+        // Boss 驻留城门前持续挥击猛砸城门
         e.y = L.gateY - 6;
+        e.isMoving = false;
         e.atkCooldown -= dt;
         if (e.atkCooldown <= 0) {
           e.atkCooldown = 1.25;
+          e.attackAnimTimer = 0.42;
           damageCityGate(state, 18, L, emitPhase);
         }
       } else {

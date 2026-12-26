@@ -4,6 +4,7 @@ import { TALENTS } from '../src/config/progression';
 import { TOWER_ORDER } from '../src/config/towers';
 import { buildWaveDef, DIFFICULTIES } from '../src/config/waves';
 import {
+  beginWaveCombat,
   craftEquipment,
   createRuntimeState,
   DEFAULT_RULES,
@@ -20,6 +21,7 @@ import {
   updateSimulation,
 } from '../src/core/engine';
 import { createEmptyLayout, TowerSlotGeom } from '../src/core/layout';
+import { resolveUnitAnimPose } from '../src/render/characters';
 
 function createTestLayout() {
   const L = createEmptyLayout();
@@ -97,6 +99,8 @@ describe('《蜀道守卫》配置完整性与数值平衡验证', () => {
       cooldown: 0,
       shotCount: 0,
       recoil: 0,
+      muzzleFlash: 0,
+      fireAngle: 0,
     };
     state.towers[1] = {
       uid: 102,
@@ -107,6 +111,8 @@ describe('《蜀道守卫》配置完整性与数值平衡验证', () => {
       cooldown: 0,
       shotCount: 0,
       recoil: 0,
+      muzzleFlash: 0,
+      fireAngle: 0,
     };
     expect(mergeOrSwapTowers(state, 0, 1, L)).toBe(true);
     expect(state.towers[0]).toBeNull();
@@ -163,5 +169,60 @@ describe('《蜀道守卫》配置完整性与数值平衡验证', () => {
       expect(simSeconds).toBeGreaterThanOrEqual(165);
       expect(simSeconds).toBeLessThanOrEqual(320);
     }
+  });
+
+  it('校验小兵4拍行走+挥武攻击序列帧状态机，以及六大防御塔专属投射物与兵营跑动出兵', () => {
+    // 1. 验证 4 拍行走序列帧 [0, 1, 2, 1] 与攻击帧 [3]
+    expect(resolveUnitAnimPose(0.2, true, 0, 1).frameIndex).toBe(0);
+    expect(resolveUnitAnimPose(1.2, true, 0, 1).frameIndex).toBe(1);
+    expect(resolveUnitAnimPose(2.2, true, 0, 1).frameIndex).toBe(2);
+    expect(resolveUnitAnimPose(3.2, true, 0, 1).frameIndex).toBe(1);
+    expect(resolveUnitAnimPose(1.2, false, 0.25, 1).frameIndex).toBe(3);
+
+    // 2. 验证 6 座防御塔发射对应实体投射物（含抛物线 arcHeight 与雷珠闪电链）及兵营出帐跑动
+    const L = createTestLayout();
+    const state = createRuntimeState({ ...DEFAULT_RULES }, L);
+    startNewMatch(state, L);
+    beginWaveCombat(state, false, L);
+
+    (['arrow', 'cannon', 'ice', 'thunder', 'poison', 'barracks'] as const).forEach((tid, idx) => {
+      state.towers[idx] = {
+        uid: 500 + idx,
+        slotIndex: idx,
+        id: tid,
+        star: 3,
+        investedGold: 30,
+        cooldown: 0.05,
+        shotCount: 2,
+        recoil: 0,
+        muzzleFlash: 0,
+        fireAngle: 0,
+      };
+    });
+
+    const seenKinds = new Set<string>();
+    let sawSoldierRunning = false;
+    let sawParabolicArc = false;
+
+    for (let t = 0; t < 60; t++) {
+      updateSimulation(state, 0.05, L);
+      for (const p of state.projectiles) {
+        seenKinds.add(p.kind);
+        if (p.arcHeight > 0 && p.groundY > p.y) {
+          sawParabolicArc = true;
+        }
+      }
+      for (const s of state.soldiers) {
+        if (s.isMoving) sawSoldierRunning = true;
+      }
+    }
+
+    expect(seenKinds.has('arrow')).toBe(true);
+    expect(seenKinds.has('cannon')).toBe(true);
+    expect(seenKinds.has('ice')).toBe(true);
+    expect(seenKinds.has('thunder_orb')).toBe(true);
+    expect(seenKinds.has('poison')).toBe(true);
+    expect(sawParabolicArc).toBe(true);
+    expect(sawSoldierRunning).toBe(true);
   });
 });

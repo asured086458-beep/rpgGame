@@ -24,6 +24,8 @@ export interface TowerInstance {
   cooldown: number;
   shotCount: number;
   recoil: number;
+  muzzleFlash: number;
+  fireAngle: number;
 }
 
 export interface SoldierUnit {
@@ -32,6 +34,7 @@ export interface SoldierUnit {
   lane: number;
   x: number;
   y: number;
+  homeX: number;
   homeY: number;
   hp: number;
   maxHp: number;
@@ -40,6 +43,9 @@ export interface SoldierUnit {
   blockCap: number;
   elite: boolean;
   hurtFlash: number;
+  walkPhase: number;
+  isMoving: boolean;
+  attackAnimTimer: number;
 }
 
 export interface EnemyUnit {
@@ -70,31 +76,73 @@ export interface EnemyUnit {
   vulnBonus: number;
   hurtFlash: number;
   wobble: number;
+  walkPhase: number;
+  isMoving: boolean;
+  attackAnimTimer: number;
   blockedByHero: boolean;
   blockedBySoldierId: number | null;
   rewardGold: number;
   rewardExp: number;
 }
 
+export type ProjectileKind =
+  | 'arrow'
+  | 'cannon'
+  | 'ice'
+  | 'thunder_orb'
+  | 'poison'
+  | 'talisman'
+  | 'venom_dagger';
+
 export interface Projectile {
   x: number;
   y: number;
+  groundX: number;
+  groundY: number;
+  startX: number;
+  startY: number;
   tx: number;
   ty: number;
   targetUid: number | null;
   speed: number;
+  traveled: number;
+  totalDist: number;
+  arcHeight: number;
+  angle: number;
+  spin: number;
+  spinSpeed: number;
+  trailTimer: number;
   damage: number;
   damageType: DamageType;
   splashRadius: number;
   color: string;
-  kind: 'arrow' | 'cannon' | 'ice' | 'poison' | 'mage' | 'bolt';
+  kind: ProjectileKind;
   star: number;
   pierceLeft: number;
+  chainBounces: number;
   applyFreezeChance: number;
   applyPoisonStacks: number;
   applyStun: number;
   applyVuln: number;
   fromHero: boolean;
+}
+
+export interface ImpactEffect {
+  kind:
+    | 'crescent_slash'
+    | 'cannon_blast'
+    | 'ice_shatter'
+    | 'poison_puddle'
+    | 'thunder_burst'
+    | 'talisman_seal'
+    | 'melee_clash';
+  x: number;
+  y: number;
+  radius: number;
+  angle: number;
+  color: string;
+  age: number;
+  life: number;
 }
 
 export interface LightningArc {
@@ -234,6 +282,7 @@ export interface RuntimeState {
   spawnQueue: SpawnQueueItem[];
   spawnClock: number;
   projectiles: Projectile[];
+  effects: ImpactEffect[];
   arcs: LightningArc[];
   particles: Particle[];
   floaters: Floater[];

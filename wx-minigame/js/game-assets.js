@@ -157,6 +157,34 @@ window.GAME = Object.assign(window.GAME || {}, {
     "boss_final": {
       "tile": false,
       "custom": true
+    },
+    "proj_arrow": {
+      "tile": false,
+      "custom": true
+    },
+    "proj_cannon": {
+      "tile": false,
+      "custom": true
+    },
+    "proj_ice": {
+      "tile": false,
+      "custom": true
+    },
+    "proj_thunder": {
+      "tile": false,
+      "custom": true
+    },
+    "proj_poison": {
+      "tile": false,
+      "custom": true
+    },
+    "proj_talisman": {
+      "tile": false,
+      "custom": true
+    },
+    "proj_venom_dagger": {
+      "tile": false,
+      "custom": true
     }
   },
   "assets": {
@@ -190,7 +218,14 @@ window.GAME = Object.assign(window.GAME || {}, {
     "boss_qiongqi": "images/boss_qiongqi.png",
     "boss_taotie": "images/boss_taotie.png",
     "boss_hundun": "images/boss_hundun.png",
-    "boss_final": "images/boss_final.png"
+    "boss_final": "images/boss_final.png",
+    "proj_arrow": "images/proj_arrow.png",
+    "proj_cannon": "images/proj_cannon.png",
+    "proj_ice": "images/proj_ice.png",
+    "proj_thunder": "images/proj_thunder.png",
+    "proj_poison": "images/proj_poison.png",
+    "proj_talisman": "images/proj_talisman.png",
+    "proj_venom_dagger": "images/proj_venom_dagger.png"
   }
 });
 __wxRoot.GAME = window.GAME;

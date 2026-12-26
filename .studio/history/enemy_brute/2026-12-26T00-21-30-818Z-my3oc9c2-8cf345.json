@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-26T00:21:30.818Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/enemy_brute/2026-12-26T00-21-30-818Z-my3oc9c2-8cf345-enemy_brute.png",
+  "spec": {
+    "file": "assets/enemy_brute.png",
+    "label": "玄岩重甲魔",
+    "size": [
+      320,
+      320
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "enemy_brute",
+    "file": "assets/enemy_brute.png",
+    "source": "edited",
+    "appliedAt": "2026-12-25T23:54:22.722Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "7172933974db1799d245c625781d6d54ea2ce58ab731ab68924e97d0336173b3"
+  }
+}

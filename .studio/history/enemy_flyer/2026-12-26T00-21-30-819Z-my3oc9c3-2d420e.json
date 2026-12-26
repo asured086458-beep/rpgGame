@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-26T00:21:30.820Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/enemy_flyer/2026-12-26T00-21-30-819Z-my3oc9c3-2d420e-enemy_flyer.png",
+  "spec": {
+    "file": "assets/enemy_flyer.png",
+    "label": "机关魔飞鸢",
+    "size": [
+      320,
+      320
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "enemy_flyer",
+    "file": "assets/enemy_flyer.png",
+    "source": "edited",
+    "appliedAt": "2026-12-25T23:54:22.722Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "bd03590db1a005b09c957fed5d28109da34c8ad3d9f9d149f667fffd16971aff"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "savedAt": "2026-12-26T00:21:30.815Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/enemy_grunt/2026-12-26T00-21-30-815Z-my3oc9bz-a4f717-enemy_grunt.png",
+  "spec": {
+    "file": "assets/enemy_grunt.png",
+    "label": "暗渊魔卒",
+    "size": [
+      320,
+      320
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "enemy_grunt",
+    "file": "assets/enemy_grunt.png",
+    "source": "edited",
+    "appliedAt": "2026-12-25T14:14:18.191Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "1d90d70be9e920c726c5976ca12a941c6565fa9afc8020b01a28d7020494235d",
+    "basedOn": {
+      "source": "edited",
+      "file": "assets/enemy_grunt.svg",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+    }
+  }
+}

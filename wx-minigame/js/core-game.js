@@ -1145,6 +1145,49 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       });
     }
   }
+  function addImpactEffect(state, kind, x, y, radius, color, life = 0.36, angle = 0) {
+    if (state.effects.length >= 42) {
+      state.effects.shift();
+    }
+    state.effects.push({ kind, x, y, radius, angle, color, age: 0, life });
+  }
+  function spawnProjectile(state, opts) {
+    if (state.projectiles.length >= 96) return;
+    const totalDist = Math.max(12, Math.hypot(opts.tx - opts.x, opts.ty - opts.y));
+    const angle = Math.atan2(opts.ty - opts.y, opts.tx - opts.x);
+    state.projectiles.push({
+      x: opts.x,
+      y: opts.y,
+      groundX: opts.x,
+      groundY: opts.y,
+      startX: opts.x,
+      startY: opts.y,
+      tx: opts.tx,
+      ty: opts.ty,
+      targetUid: opts.targetUid,
+      speed: opts.speed,
+      traveled: 0,
+      totalDist,
+      arcHeight: opts.arcHeight || 0,
+      angle,
+      spin: 0,
+      spinSpeed: opts.spinSpeed || 0,
+      trailTimer: 0,
+      damage: opts.damage,
+      damageType: opts.damageType,
+      splashRadius: opts.splashRadius,
+      color: opts.color,
+      kind: opts.kind,
+      star: opts.star,
+      pierceLeft: opts.pierceLeft || 0,
+      chainBounces: opts.chainBounces || 0,
+      applyFreezeChance: opts.applyFreezeChance || 0,
+      applyPoisonStacks: opts.applyPoisonStacks || 0,
+      applyStun: opts.applyStun || 0,
+      applyVuln: opts.applyVuln || 0,
+      fromHero: !!opts.fromHero
+    });
+  }
   function createInitialHero(heroId, L) {
     const def = HEROES[heroId];
     return {
@@ -1210,6 +1253,7 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       spawnQueue: [],
       spawnClock: 0,
       projectiles: [],
+      effects: [],
       arcs: [],
       particles: [],
       floaters: [],
@@ -1354,6 +1398,7 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
     state.spawnQueue = [];
     state.spawnClock = 0;
     state.projectiles = [];
+    state.effects = [];
     state.arcs = [];
     state.particles = [];
     state.floaters = [];
@@ -1434,7 +1479,9 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       investedGold: free ? state.rules.summonCost : cost,
       cooldown: towerId === "barracks" ? 0.5 : 0.2,
       shotCount: 0,
-      recoil: 0
+      recoil: 0,
+      muzzleFlash: 0,
+      fireAngle: Math.PI * 0.5
     };
     const slot = L.towerSlots[slotIndex];
     if (slot) {
@@ -1501,7 +1548,7 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
         s.towerSlotIndex = toIdx;
         const lane = targetSlot.coveredLanes[0];
         s.lane = lane;
-        s.x = L.laneCenters[lane];
+        s.homeX = L.laneCenters[lane];
         s.homeY = Math.min(L.heroY - 34, targetSlot.cy + 14);
       }
     }
@@ -1691,28 +1738,23 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
         const lane = target ? target.lane : i % 3;
         const tx = target ? target.x : L.laneCenters[lane];
         const ty = target ? target.y : L.spawnY + 80 + i % 5 * 45;
-        if (state.projectiles.length < 90) {
-          state.projectiles.push({
-            x: L.laneCenters[lane] + (Math.random() - 0.5) * 26,
-            y: L.battleTop + 8,
-            tx,
-            ty,
-            targetUid: target ? target.uid : null,
-            speed: 440 + i % 4 * 35,
-            damage: perArrowDmg,
-            damageType: "physical",
-            splashRadius: 28,
-            color: PALETTE.coral,
-            kind: "arrow",
-            star: 3,
-            pierceLeft: 0,
-            applyFreezeChance: 0,
-            applyPoisonStacks: hero.promotion === "duying" ? 2 : 0,
-            applyStun: 0,
-            applyVuln: 0.3,
-            fromHero: true
-          });
-        }
+        spawnProjectile(state, {
+          x: L.laneCenters[lane] + (Math.random() - 0.5) * 26,
+          y: L.battleTop + 8,
+          tx,
+          ty,
+          targetUid: target ? target.uid : null,
+          speed: 440 + i % 4 * 35,
+          damage: perArrowDmg,
+          damageType: "physical",
+          splashRadius: 28,
+          color: hero.promotion === "duying" ? PALETTE.poisonMoss : PALETTE.coral,
+          kind: hero.promotion === "duying" ? "venom_dagger" : "arrow",
+          star: 3,
+          applyPoisonStacks: hero.promotion === "duying" ? 2 : 0,
+          applyVuln: 0.3,
+          fromHero: true
+        });
       }
       addFloater(state, hero.x, hero.y - 24, "漫天箭雨！", PALETTE.coralDark, 14);
       return true;
@@ -1854,6 +1896,9 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       vulnBonus: 0,
       hurtFlash: 0,
       wobble: Math.random() * 6.28,
+      walkPhase: Math.random() * 4,
+      isMoving: true,
+      attackAnimTimer: 0,
       blockedByHero: false,
       blockedBySoldierId: null,
       rewardGold: b.gold,
@@ -1993,6 +2038,9 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
           vulnBonus: 0,
           hurtFlash: 0,
           wobble: Math.random() * 6,
+          walkPhase: Math.random() * 4,
+          isMoving: true,
+          attackAnimTimer: 0,
           blockedByHero: false,
           blockedBySoldierId: null,
           rewardGold: 2,
@@ -2152,6 +2200,10 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
     for (let i = state.arcs.length - 1; i >= 0; i--) {
       state.arcs[i].age += rawDt;
       if (state.arcs[i].age >= state.arcs[i].life) state.arcs.splice(i, 1);
+    }
+    for (let i = state.effects.length - 1; i >= 0; i--) {
+      state.effects[i].age += rawDt;
+      if (state.effects[i].age >= state.effects[i].life) state.effects.splice(i, 1);
     }
     if (state.phase !== "playing") return;
     if (state.battleModal === "none" && !state.drag) {
@@ -2351,6 +2403,17 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       if (hero.promotion === "mingwang" && hitCnt > 0) {
         hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * 0.025);
       }
+      const slashAng = Math.atan2(bestTarget.y - hero.y, bestTarget.x - hero.x);
+      addImpactEffect(
+        state,
+        "crescent_slash",
+        hero.x + Math.cos(slashAng) * 14,
+        hero.y + Math.sin(slashAng) * 14,
+        hero.promotion === "liedi" ? 62 : 40,
+        hero.promotion === "mingwang" ? PALETTE.gold : PALETTE.coral,
+        0.26,
+        slashAng
+      );
       addParticles(state, bestTarget.x, bestTarget.y, PALETTE.coral, 6);
       sfx.play("hit");
       return;
@@ -2361,10 +2424,10 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       const perDmg = Math.round(hero.atk * 0.65 * (isCrit2 ? critMult : 1));
       const pierce = (getCardStack(state, "rg_7") > 0 ? 1 : 0) + (hero.promotion === "zhuifeng" && isCrit2 ? 1 : 0);
       const poisonAdd = (hero.promotion === "duying" ? 2 : 0) + getCardStack(state, "rg_6");
+      const projKind = hero.promotion === "duying" ? "venom_dagger" : "arrow";
       for (let a = 0; a < arrowCount; a++) {
-        if (state.projectiles.length >= 90) break;
-        state.projectiles.push({
-          x: hero.x + (a - (arrowCount - 1) * 0.5) * 9,
+        spawnProjectile(state, {
+          x: hero.x + (a - (arrowCount - 1) * 0.5) * 10,
           y: hero.y - 12,
           tx: bestTarget.x,
           ty: bestTarget.y,
@@ -2373,14 +2436,11 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
           damage: perDmg,
           damageType: "physical",
           splashRadius: 0,
-          color: isCrit2 ? PALETTE.gold : PALETTE.coral,
-          kind: "arrow",
-          star: 2,
+          color: hero.promotion === "duying" ? PALETTE.poisonMoss : isCrit2 ? PALETTE.gold : PALETTE.coral,
+          kind: projKind,
+          star: isCrit2 || hero.promotion ? 3 : 2,
           pierceLeft: pierce,
-          applyFreezeChance: 0,
           applyPoisonStacks: poisonAdd,
-          applyStun: 0,
-          applyVuln: 0,
           fromHero: true
         });
       }
@@ -2393,25 +2453,39 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       hero.atk * (1 + getCardStack(state, "mg_1") * 0.22) * (hasEquip(state, "jinglei_seal") ? 1.28 : 1) * (isStarBlast ? 2 : 1) * (isCrit ? critMult : 1)
     );
     if (hero.promotion === "leifa") {
-      castChainLightning(state, hero.x, hero.y - 14, bestTarget, spellDmg, 4, true, L);
-    } else if (state.projectiles.length < 90) {
-      state.projectiles.push({
+      spawnProjectile(state, {
         x: hero.x,
         y: hero.y - 14,
         tx: bestTarget.x,
         ty: bestTarget.y,
         targetUid: bestTarget.uid,
-        speed: 350,
+        speed: 430,
+        damage: spellDmg,
+        damageType: "magic",
+        splashRadius: 0,
+        color: PALETTE.gold,
+        kind: "thunder_orb",
+        star: 3,
+        spinSpeed: 8,
+        chainBounces: 4,
+        applyVuln: 0.25,
+        fromHero: true
+      });
+    } else {
+      spawnProjectile(state, {
+        x: hero.x,
+        y: hero.y - 14,
+        tx: bestTarget.x,
+        ty: bestTarget.y,
+        targetUid: bestTarget.uid,
+        speed: 355,
         damage: spellDmg,
         damageType: "magic",
         splashRadius: Math.round(54 * (1 + getCardStack(state, "mg_1") * 0.35)),
         color: hero.promotion === "bingpo" ? PALETTE.frostJade : PALETTE.coral,
-        kind: hero.promotion === "bingpo" ? "ice" : "mage",
-        star: hero.promotion === "bingpo" ? 3 : 2,
-        pierceLeft: 0,
+        kind: hero.promotion === "bingpo" ? "ice" : "talisman",
+        star: hero.promotion || isStarBlast ? 3 : 2,
         applyFreezeChance: hero.promotion === "bingpo" ? 0.28 : 0,
-        applyPoisonStacks: 0,
-        applyStun: 0,
         applyVuln: getCardStack(state, "mg_4") > 0 ? 0.22 : 0,
         fromHero: true
       });
@@ -2529,6 +2603,7 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       const t = state.towers[i];
       if (!t) continue;
       if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 4);
+      if (t.muzzleFlash > 0) t.muzzleFlash = Math.max(0, t.muzzleFlash - dt);
       const slot = L.towerSlots[i];
       if (!slot) continue;
       const def = TOWERS[t.id];
@@ -2558,13 +2633,15 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
             135 * starMult * barracksTalent * (elite ? 1.45 : 1) * (1 + getCardStack(state, "cm_5") * 0.3)
           );
           const atk = Math.round(def.baseAtk * starMult * barracksTalent * (elite ? 1.45 : 1) * globalDmgMult);
+          const homeX = L.laneCenters[chosenLane] + (owned.length === 0 ? -6 : 6);
           const homeY = Math.min(L.heroY - 32, slot.cy + 16 + owned.length * 16);
           state.soldiers.push({
             uid: allocUid(),
             towerSlotIndex: i,
             lane: chosenLane,
-            x: L.laneCenters[chosenLane] + (owned.length === 0 ? -6 : 6),
-            y: homeY,
+            x: slot.cx,
+            y: slot.cy + 10,
+            homeX,
             homeY,
             hp: maxHp,
             maxHp,
@@ -2572,9 +2649,15 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
             atkCooldown: 0.3,
             blockCap: elite ? 3 : 2,
             elite,
-            hurtFlash: 0
+            hurtFlash: 0,
+            walkPhase: 0,
+            isMoving: true,
+            attackAnimTimer: 0
           });
           t.recoil = 1;
+          t.muzzleFlash = 0.28;
+          t.fireAngle = Math.atan2(homeY - (slot.cy + 10), homeX - slot.cx);
+          addParticles(state, slot.cx, slot.cy + 10, PALETTE.canvas, 4, 42);
         }
         continue;
       }
@@ -2601,6 +2684,8 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       t.cooldown = def.atkInterval;
       t.shotCount += 1;
       t.recoil = 1;
+      t.muzzleFlash = 0.22;
+      t.fireAngle = Math.atan2(target.y - (slot.cy - 8), target.x - slot.cx);
       const flankBonus = slot.coveredLanes.length === 1 ? 1.12 : 1;
       const typeTalent = def.damageType === "physical" ? physTalent : magicTalent;
       let dmg = Math.round(
@@ -2609,14 +2694,31 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       if (t.id === "thunder") {
         const bounces = def.chainCount + (t.star >= 3 ? 2 : 0);
         const vuln = t.star >= 3 ? 0.15 : getCardStack(state, "mg_4") > 0 ? 0.22 : 0;
-        castChainLightning(state, slot.cx, slot.cy - 8, target, dmg, bounces, false, L, vuln);
+        spawnProjectile(state, {
+          x: slot.cx,
+          y: slot.cy - 10,
+          tx: target.x,
+          ty: target.y,
+          targetUid: target.uid,
+          speed: 420,
+          damage: dmg,
+          damageType: "magic",
+          splashRadius: 0,
+          color: PALETTE.gold,
+          kind: "thunder_orb",
+          star: t.star,
+          spinSpeed: 7.5,
+          chainBounces: bounces,
+          applyVuln: vuln,
+          fromHero: false
+        });
+        sfx.play("shoot");
         continue;
       }
-      if (state.projectiles.length >= 90) continue;
       if (t.id === "arrow") {
         const heavyShot = t.star >= 3 && t.shotCount % 3 === 0;
         if (heavyShot) dmg = Math.round(dmg * 1.85);
-        state.projectiles.push({
+        spawnProjectile(state, {
           x: slot.cx,
           y: slot.cy - 8,
           tx: target.x,
@@ -2628,78 +2730,67 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
           splashRadius: 0,
           color: heavyShot ? PALETTE.gold : PALETTE.woodDark,
           kind: "arrow",
-          star: t.star,
-          pierceLeft: 0,
-          applyFreezeChance: 0,
-          applyPoisonStacks: 0,
-          applyStun: 0,
-          applyVuln: 0,
+          star: heavyShot ? Math.max(3, t.star) : t.star,
           fromHero: false
         });
         sfx.play("shoot");
       } else if (t.id === "cannon") {
-        state.projectiles.push({
+        spawnProjectile(state, {
           x: slot.cx,
-          y: slot.cy - 10,
+          y: slot.cy - 12,
           tx: target.x,
           ty: target.y,
           targetUid: null,
-          speed: 265,
+          speed: 255,
           damage: dmg,
           damageType: "physical",
           splashRadius: def.splashRadius,
           color: PALETTE.coral,
           kind: "cannon",
           star: t.star,
-          pierceLeft: 0,
-          applyFreezeChance: 0,
-          applyPoisonStacks: 0,
+          arcHeight: 54,
+          spinSpeed: 6.2,
           applyStun: t.star >= 3 ? 0.45 : 0,
-          applyVuln: 0,
           fromHero: false
         });
+        addParticles(state, slot.cx, slot.cy - 12, PALETTE.canvas, 4, 38);
         sfx.play("cannon");
       } else if (t.id === "ice") {
-        state.projectiles.push({
+        spawnProjectile(state, {
           x: slot.cx,
-          y: slot.cy - 8,
+          y: slot.cy - 10,
           tx: target.x,
           ty: target.y,
           targetUid: target.uid,
-          speed: 330,
+          speed: 335,
           damage: dmg,
           damageType: "magic",
           splashRadius: def.splashRadius,
           color: PALETTE.frostJade,
           kind: "ice",
           star: t.star,
-          pierceLeft: 0,
           applyFreezeChance: t.star >= 3 ? 0.25 : 0,
-          applyPoisonStacks: 0,
-          applyStun: 0,
           applyVuln: t.star >= 3 ? 0.15 : 0,
           fromHero: false
         });
         sfx.play("shoot");
       } else if (t.id === "poison") {
-        state.projectiles.push({
+        spawnProjectile(state, {
           x: slot.cx,
-          y: slot.cy - 8,
+          y: slot.cy - 10,
           tx: target.x,
           ty: target.y,
-          targetUid: target.uid,
-          speed: 310,
+          targetUid: null,
+          speed: 295,
           damage: dmg,
           damageType: "magic",
           splashRadius: def.splashRadius,
           color: PALETTE.poisonMoss,
           kind: "poison",
           star: t.star,
-          pierceLeft: 0,
-          applyFreezeChance: 0,
+          arcHeight: 34,
+          spinSpeed: 7.2,
           applyPoisonStacks: t.star >= 3 ? 2 : 1,
-          applyStun: 0,
-          applyVuln: 0,
           fromHero: false
         });
         sfx.play("shoot");
@@ -2715,16 +2806,45 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
         continue;
       }
       if (s.hurtFlash > 0) s.hurtFlash = Math.max(0, s.hurtFlash - dt);
+      if (s.attackAnimTimer > 0) s.attackAnimTimer = Math.max(0, s.attackAnimTimer - dt);
       s.atkCooldown -= dt;
-      if (s.atkCooldown <= 0) {
-        const foe = state.enemies.find(
-          (e) => !e.isFlying && e.lane === s.lane && Math.abs(e.y - s.y) <= 34
-        );
-        if (foe) {
+      const foe = state.enemies.find(
+        (e) => !e.isFlying && e.lane === s.lane && Math.hypot(e.x - s.x, e.y - s.y) <= 32
+      );
+      if (foe) {
+        s.isMoving = false;
+        if (s.atkCooldown <= 0) {
           s.atkCooldown = 0.95;
+          s.attackAnimTimer = 0.34;
+          addImpactEffect(
+            state,
+            "melee_clash",
+            (s.x + foe.x) * 0.5,
+            (s.y + foe.y) * 0.5,
+            15,
+            s.elite ? PALETTE.gold : PALETTE.creamSoft,
+            0.18
+          );
           applyDamageToEnemy(state, foe, s.atk, "physical", L, false);
+        }
+      } else {
+        const dx = s.homeX - s.x;
+        const dy = s.homeY - s.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 2.2) {
+          const runStep = Math.min(dist, 118 * dt);
+          const prevStep = Math.floor(s.walkPhase);
+          s.x += dx / dist * runStep;
+          s.y += dy / dist * runStep;
+          s.isMoving = true;
+          s.walkPhase += dt * 10.5;
+          if (Math.floor(s.walkPhase) !== prevStep && state.particles.length < 105) {
+            addParticles(state, s.x, s.y + 11, PALETTE.canvas, 1, 22);
+          }
         } else {
-          s.y += (s.homeY - s.y) * Math.min(1, dt * 4);
+          s.x = s.homeX;
+          s.y = s.homeY;
+          s.isMoving = false;
         }
       }
     }
@@ -2739,13 +2859,68 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
           p.ty = live.y;
         }
       }
-      const dx = p.tx - p.x;
-      const dy = p.ty - p.y;
+      const dx = p.tx - p.groundX;
+      const dy = p.ty - p.groundY;
       const dist = Math.hypot(dx, dy);
       const step = p.speed * dt;
+      p.spin += p.spinSpeed * dt;
+      p.trailTimer -= dt;
+      if (p.trailTimer <= 0 && state.particles.length < 110) {
+        p.trailTimer = p.star >= 3 ? 0.032 : 0.055;
+        const trailCol = p.star >= 3 && (p.kind === "arrow" || p.kind === "thunder_orb") ? PALETTE.gold : p.kind === "cannon" ? PALETTE.coral : p.kind === "ice" ? PALETTE.frostJade : p.kind === "poison" || p.kind === "venom_dagger" ? PALETTE.mint : p.color;
+        state.particles.push({
+          x: p.x + (Math.random() - 0.5) * 4,
+          y: p.y + (Math.random() - 0.5) * 4,
+          vx: (Math.random() - 0.5) * 14,
+          vy: (Math.random() - 0.5) * 14,
+          r: p.star >= 3 ? 2.8 : 1.9,
+          color: trailCol,
+          age: 0,
+          life: p.star >= 3 ? 0.24 : 0.16
+        });
+      }
       if (dist <= step + 6) {
+        if (p.kind === "thunder_orb") {
+          const hitTarget = p.targetUid !== null && state.enemies.find((e) => e.uid === p.targetUid && e.hp > 0) || state.enemies.find((e) => e.hp > 0 && Math.hypot(e.x - p.tx, e.y - p.ty) <= 34);
+          addImpactEffect(
+            state,
+            "thunder_burst",
+            p.tx,
+            p.ty,
+            p.star >= 3 ? 34 : 26,
+            PALETTE.gold,
+            0.24
+          );
+          if (hitTarget) {
+            castChainLightning(
+              state,
+              p.tx,
+              p.ty,
+              hitTarget,
+              p.damage,
+              Math.max(1, p.chainBounces),
+              p.fromHero,
+              L,
+              p.applyVuln
+            );
+          }
+          state.projectiles.splice(i, 1);
+          continue;
+        }
+        if (p.kind === "cannon") {
+          addImpactEffect(state, "cannon_blast", p.tx, p.ty, p.splashRadius * 0.72, PALETTE.coral, 0.32);
+          addParticles(state, p.tx, p.ty, PALETTE.gold, p.star >= 3 ? 14 : 9, 110);
+        } else if (p.kind === "poison") {
+          addImpactEffect(state, "poison_puddle", p.tx, p.ty, p.splashRadius * 0.68, PALETTE.poisonMoss, 1.35);
+          addParticles(state, p.tx, p.ty, PALETTE.mint, 8, 70);
+        } else if (p.kind === "ice") {
+          addImpactEffect(state, "ice_shatter", p.tx, p.ty, Math.max(24, p.splashRadius * 0.65), PALETTE.frostJade, 0.28);
+          addParticles(state, p.tx, p.ty, PALETTE.creamSoft, 7, 75);
+        } else if (p.kind === "talisman") {
+          addImpactEffect(state, "talisman_seal", p.tx, p.ty, p.splashRadius * 0.65, PALETTE.gold, 0.3);
+          addParticles(state, p.tx, p.ty, PALETTE.coral, 8, 80);
+        }
         if (p.splashRadius > 0) {
-          addParticles(state, p.tx, p.ty, p.color, p.kind === "cannon" ? 10 : 6);
           for (const e of [...state.enemies]) {
             if (e.hp <= 0) continue;
             if (p.kind === "cannon" && e.isFlying) continue;
@@ -2767,8 +2942,20 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
         }
         state.projectiles.splice(i, 1);
       } else {
-        p.x += dx / dist * step;
-        p.y += dy / dist * step;
+        const prevX = p.x;
+        const prevY = p.y;
+        p.groundX += dx / dist * step;
+        p.groundY += dy / dist * step;
+        p.traveled += step;
+        let arcOffset = 0;
+        if (p.arcHeight > 0) {
+          const total = Math.max(p.totalDist, p.traveled + dist);
+          const prog = Math.max(0, Math.min(1, p.traveled / Math.max(1, total)));
+          arcOffset = Math.sin(prog * Math.PI) * p.arcHeight;
+        }
+        p.x = p.groundX;
+        p.y = p.groundY - arcOffset;
+        p.angle = Math.atan2(p.y - prevY, p.x - prevX);
       }
     }
   }
@@ -2810,6 +2997,7 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       }
       e.wobble += dt * 5;
       if (e.hurtFlash > 0) e.hurtFlash = Math.max(0, e.hurtFlash - dt);
+      if (e.attackAnimTimer > 0) e.attackAnimTimer = Math.max(0, e.attackAnimTimer - dt);
       if (e.vulnTimer > 0) e.vulnTimer = Math.max(0, e.vulnTimer - dt);
       if (e.slowTimer > 0) {
         e.slowTimer = Math.max(0, e.slowTimer - dt);
@@ -2832,6 +3020,7 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
         e.healCooldown -= dt;
         if (e.healCooldown <= 0) {
           e.healCooldown = 2.1;
+          e.attackAnimTimer = 0.42;
           for (const ally of state.enemies) {
             if (ally.hp > 0 && ally.hp < ally.maxHp && Math.hypot(ally.x - e.x, ally.y - e.y) <= 85) {
               const healAmt = Math.round(ally.maxHp * 0.08);
@@ -2842,10 +3031,12 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
         }
       }
       if (e.freezeTimer > 0) {
+        e.isMoving = false;
         e.freezeTimer = Math.max(0, e.freezeTimer - dt);
         continue;
       }
       if (e.stunTimer > 0) {
+        e.isMoving = false;
         e.stunTimer = Math.max(0, e.stunTimer - dt);
         continue;
       }
@@ -2870,9 +3061,11 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
         }
       }
       if (blockingSoldier) {
+        e.isMoving = false;
         e.atkCooldown -= dt;
         if (e.atkCooldown <= 0) {
           e.atkCooldown = 1.05;
+          e.attackAnimTimer = 0.36;
           const dmgMult = hasEquipSet(state, "zhenyue") ? 0.7 : 1;
           blockingSoldier.hp -= Math.max(1, Math.round(e.atk * dmgMult));
           blockingSoldier.hurtFlash = 0.14;
@@ -2888,10 +3081,21 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
         e.blockedByHero = false;
       }
       if (e.blockedByHero && heroCanBlock) {
+        e.isMoving = false;
         e.atkCooldown -= dt;
         const slowAtk = hero.id === "shield" && getCardStack(state, "sh_7") > 0 ? 1.28 : 1;
         if (e.atkCooldown <= 0) {
           e.atkCooldown = 1.05 * slowAtk;
+          e.attackAnimTimer = 0.36;
+          addImpactEffect(
+            state,
+            "melee_clash",
+            (e.x + hero.x) * 0.5,
+            (e.y + hero.y) * 0.5,
+            16,
+            PALETTE.coral,
+            0.18
+          );
           applyDamageToHero(state, e.atk, L, false);
         }
         continue;
@@ -2910,14 +3114,25 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
         moveSlow = Math.max(moveSlow, 0.3);
       }
       const effSpeed = e.speed * (1 - Math.min(0.75, moveSlow));
+      const prevStep = Math.floor(e.walkPhase);
+      e.isMoving = true;
+      e.walkPhase += dt * (4.6 + effSpeed * 0.095);
       e.y += effSpeed * dt;
       e.x += (L.laneCenters[e.lane] - e.x) * Math.min(1, dt * 4);
+      if (!e.isFlying && Math.floor(e.walkPhase) !== prevStep && state.particles.length < 105) {
+        const heavy = e.archetype === "brute" || e.isElite || e.isBoss;
+        if (heavy || Math.floor(e.walkPhase) % 2 === 0) {
+          addParticles(state, e.x, e.y + 13, PALETTE.canvas, heavy ? 2 : 1, heavy ? 34 : 18);
+        }
+      }
       if (e.y >= L.gateY - 6) {
         if (e.isBoss) {
           e.y = L.gateY - 6;
+          e.isMoving = false;
           e.atkCooldown -= dt;
           if (e.atkCooldown <= 0) {
             e.atkCooldown = 1.25;
+            e.attackAnimTimer = 0.42;
             damageCityGate(state, 18, L, emitPhase);
           }
         } else {
@@ -3222,6 +3437,34 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
   }
 
   // src/render/characters.ts
+  var SHEET_2X2_SLOTS = /* @__PURE__ */ new Set([
+    "soldier_guard",
+    "soldier_elite",
+    "enemy_grunt",
+    "enemy_runner",
+    "enemy_brute",
+    "enemy_flyer",
+    "enemy_shaman",
+    "enemy_elite",
+    "boss_final"
+  ]);
+  var WALK_SEQUENCE = [0, 1, 2, 1];
+  function resolveUnitAnimPose(walkPhase, isMoving, attackAnimTimer, lungeDir) {
+    if (attackAnimTimer > 0) {
+      const t = Math.min(1, attackAnimTimer / 0.36);
+      const lunge = Math.sin(t * Math.PI) * 5.5 * lungeDir;
+      return { frameIndex: 3, offsetY: lunge, swayAngle: 0 };
+    }
+    if (isMoving) {
+      const stepIdx = (Math.floor(walkPhase) % 4 + 4) % 4;
+      const frameIndex = WALK_SEQUENCE[stepIdx];
+      const sub = walkPhase - Math.floor(walkPhase);
+      const hop = -Math.sin(sub * Math.PI) * 2.1;
+      const swayAngle = stepIdx === 0 ? -0.042 : stepIdx === 2 ? 0.042 : 0;
+      return { frameIndex, offsetY: hop, swayAngle };
+    }
+    return { frameIndex: 1, offsetY: 0, swayAngle: 0 };
+  }
   var TAU = Math.PI * 2;
   function roundRectPath(g, x, y, w, h, r) {
     const rr = Math.min(r, w * 0.5, h * 0.5);
@@ -3332,11 +3575,15 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
     return cv;
   }
   function drawCharacterSlot(g, slotKey, size, customImg, opts = {}) {
+    var _a;
     const s = size / 100;
     const star = opts.star || 1;
     const promo = opts.promotion || null;
     const recoil = opts.recoil || 0;
     g.save();
+    if (opts.swayAngle) {
+      g.rotate(opts.swayAngle);
+    }
     if (recoil > 0) {
       g.scale(1 + recoil * 0.08, 1 - recoil * 0.06);
     }
@@ -3354,11 +3601,20 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       }
       const iw = customImg.naturalWidth || customImg.width || size;
       const ih = customImg.naturalHeight || customImg.height || size;
-      const ar = iw / ih;
       const targetBox = size * 0.96;
-      const dw = ar >= 1 ? targetBox : targetBox * ar;
-      const dh = ar >= 1 ? targetBox / ar : targetBox;
-      g.drawImage(customImg, -dw * 0.5, -dh * 0.52, dw, dh);
+      if (SHEET_2X2_SLOTS.has(slotKey) && iw >= 260 && ih >= 260) {
+        const cellW = Math.floor(iw / 2);
+        const cellH = Math.floor(ih / 2);
+        const fi = (_a = opts.frameIndex) != null ? _a : 1;
+        const sx = fi % 2 * cellW;
+        const sy = Math.floor(fi / 2) * cellH;
+        g.drawImage(customImg, sx, sy, cellW, cellH, -targetBox * 0.5, -targetBox * 0.54, targetBox, targetBox);
+      } else {
+        const ar = iw / ih;
+        const dw = ar >= 1 ? targetBox : targetBox * ar;
+        const dh = ar >= 1 ? targetBox / ar : targetBox;
+        g.drawImage(customImg, -dw * 0.5, -dh * 0.52, dw, dh);
+      }
       if (opts.hurtFlash && opts.hurtFlash > 0) {
         g.globalAlpha = 0.42;
         g.fillStyle = PALETTE.creamSoft;
@@ -3901,13 +4157,35 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
     roundRectPath(g, -12 * s, 12 * s, 24 * s, 7 * s, 3 * s);
     g.fill();
   }
-  function drawBarracksSoldier(g, x, y, elite, hpRatio, customImg = null) {
+  function drawBarracksSoldier(g, x, y, elite, hpRatio, customImg = null, walkPhase = 0, isMoving = false, attackAnimTimer = 0, hurtFlash = 0) {
+    const pose = resolveUnitAnimPose(walkPhase, isMoving, attackAnimTimer, -1);
     g.save();
-    g.translate(x, y);
-    drawContactShadow(g, 0, 12, 11, 3.8);
+    g.translate(x, y + pose.offsetY);
+    drawContactShadow(g, 0, 12 - pose.offsetY * 0.4, 11, 3.8);
+    if (pose.swayAngle) {
+      g.rotate(pose.swayAngle);
+    }
     if (customImg && customImg.complete && (customImg.naturalWidth || customImg.width) > 0) {
-      const sz = elite ? 32 : 28;
-      g.drawImage(customImg, -sz * 0.5, -sz * 0.58, sz, sz);
+      const sz = elite ? 33 : 29;
+      const iw = customImg.naturalWidth || customImg.width;
+      const ih = customImg.naturalHeight || customImg.height;
+      if (iw >= 260 && ih >= 260) {
+        const cellW = Math.floor(iw / 2);
+        const cellH = Math.floor(ih / 2);
+        const sx = pose.frameIndex % 2 * cellW;
+        const sy = Math.floor(pose.frameIndex / 2) * cellH;
+        g.drawImage(customImg, sx, sy, cellW, cellH, -sz * 0.5, -sz * 0.58, sz, sz);
+      } else {
+        g.drawImage(customImg, -sz * 0.5, -sz * 0.58, sz, sz);
+      }
+      if (hurtFlash > 0) {
+        g.globalAlpha = 0.42;
+        g.fillStyle = PALETTE.creamSoft;
+        g.beginPath();
+        g.arc(0, -2, sz * 0.35, 0, TAU);
+        g.fill();
+        g.globalAlpha = 1;
+      }
     } else {
       g.strokeStyle = PALETTE.ink;
       g.lineWidth = 2;
@@ -3926,10 +4204,247 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       g.fill();
       g.stroke();
     }
+    if (pose.swayAngle) {
+      g.rotate(-pose.swayAngle);
+    }
     g.fillStyle = PALETTE.woodDark;
     g.fillRect(-9, -20, 18, 3.5);
     g.fillStyle = PALETTE.hpGreen;
     g.fillRect(-9, -20, Math.max(0, 18 * hpRatio), 3.5);
+    g.restore();
+  }
+  function drawTowerMuzzleFlash(g, towerId, star, cx, cy, fireAngle, flashTimer) {
+    if (flashTimer <= 0) return;
+    const alpha = Math.min(1, flashTimer / 0.22);
+    g.save();
+    g.globalAlpha = alpha;
+    if (towerId === "barracks") {
+      g.fillStyle = PALETTE.gold;
+      g.beginPath();
+      g.arc(cx, cy + 10, 8 * alpha, 0, TAU);
+      g.fill();
+      g.restore();
+      return;
+    }
+    if (towerId === "thunder") {
+      g.strokeStyle = PALETTE.gold;
+      g.lineWidth = star >= 3 ? 2.8 : 2;
+      g.beginPath();
+      g.arc(cx, cy - 8, 10 + (1 - alpha) * 14, 0, TAU);
+      g.stroke();
+      g.restore();
+      return;
+    }
+    if (towerId === "poison") {
+      g.fillStyle = PALETTE.mint;
+      g.beginPath();
+      g.arc(cx - 5, cy - 15 - (1 - alpha) * 6, 3.5, 0, TAU);
+      g.arc(cx + 6, cy - 17 - (1 - alpha) * 7, 4, 0, TAU);
+      g.fill();
+      g.restore();
+      return;
+    }
+    const mx = cx + Math.cos(fireAngle) * 14;
+    const my = cy - 6 + Math.sin(fireAngle) * 14;
+    g.translate(mx, my);
+    g.rotate(fireAngle);
+    if (towerId === "cannon") {
+      g.fillStyle = PALETTE.coral;
+      g.beginPath();
+      g.arc(2, 0, (star >= 3 ? 9 : 7) * alpha, 0, TAU);
+      g.fill();
+      g.fillStyle = PALETTE.gold;
+      g.beginPath();
+      g.arc(0, 0, 4.5 * alpha, 0, TAU);
+      g.fill();
+    } else if (towerId === "ice") {
+      g.strokeStyle = PALETTE.creamSoft;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(-5, 0);
+      g.lineTo(7, 0);
+      g.moveTo(1, -5);
+      g.lineTo(1, 5);
+      g.stroke();
+    } else {
+      g.strokeStyle = star >= 3 ? PALETTE.gold : PALETTE.creamSoft;
+      g.lineWidth = 2.2;
+      g.beginPath();
+      g.moveTo(-2, -6);
+      g.quadraticCurveTo(5, 0, -2, 6);
+      g.stroke();
+    }
+    g.restore();
+  }
+  var PROJ_SLOT_MAP = {
+    arrow: "proj_arrow",
+    cannon: "proj_cannon",
+    ice: "proj_ice",
+    thunder_orb: "proj_thunder",
+    poison: "proj_poison",
+    talisman: "proj_talisman",
+    venom_dagger: "proj_venom_dagger"
+  };
+  function drawProjectileItem(g, p, customImages) {
+    const starScale = p.star >= 3 ? 1.26 : 1;
+    const lift = Math.max(0, p.groundY - p.y);
+    if (p.arcHeight > 0) {
+      const shadowScale = Math.max(0.55, 1 - lift / 130);
+      g.save();
+      g.fillStyle = PALETTE.contactShadow;
+      g.beginPath();
+      g.ellipse(
+        p.groundX,
+        p.groundY + 4,
+        7.5 * shadowScale * starScale,
+        3.4 * shadowScale * starScale,
+        0,
+        0,
+        TAU
+      );
+      g.fill();
+      g.restore();
+    }
+    g.save();
+    const tailLen = (p.star >= 3 ? 19 : 12) * (p.kind === "cannon" ? 0.75 : 1);
+    const tailX = p.x - Math.cos(p.angle) * tailLen;
+    const tailY = p.y - Math.sin(p.angle) * tailLen;
+    g.strokeStyle = p.star >= 3 && (p.kind === "arrow" || p.kind === "thunder_orb") ? PALETTE.gold : p.kind === "ice" ? PALETTE.frostJade : p.kind === "poison" || p.kind === "venom_dagger" ? PALETTE.mint : p.color;
+    g.globalAlpha = p.star >= 3 ? 0.65 : 0.4;
+    g.lineWidth = p.star >= 3 ? 4.2 : 2.5;
+    g.lineCap = "round";
+    g.beginPath();
+    g.moveTo(tailX, tailY);
+    g.lineTo(p.x, p.y);
+    g.stroke();
+    g.restore();
+    const slotKey = PROJ_SLOT_MAP[p.kind];
+    const img = customImages[slotKey] || null;
+    const apexBoost = 1 + Math.min(0.24, lift * 45e-4);
+    const baseSize = p.kind === "arrow" ? 23 : p.kind === "venom_dagger" ? 21 : p.kind === "ice" ? 21 : p.kind === "talisman" ? 21 : p.kind === "cannon" ? 19 : p.kind === "poison" ? 19 : 19;
+    const drawSize = baseSize * starScale * apexBoost;
+    g.save();
+    g.translate(p.x, p.y);
+    const useSpin = p.kind === "cannon" || p.kind === "poison" || p.kind === "thunder_orb";
+    g.rotate(useSpin ? p.spin : p.angle);
+    if (p.star >= 3) {
+      g.save();
+      g.globalAlpha = 0.34;
+      g.fillStyle = PALETTE.gold;
+      g.beginPath();
+      g.arc(0, 0, drawSize * 0.46, 0, TAU);
+      g.fill();
+      g.restore();
+    }
+    if (img && img.complete && (img.naturalWidth || img.width) > 0) {
+      g.drawImage(img, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+      g.restore();
+      return;
+    }
+    g.fillStyle = p.color;
+    g.strokeStyle = PALETTE.ink;
+    g.lineWidth = 1.6;
+    if (p.kind === "arrow" || p.kind === "venom_dagger") {
+      g.beginPath();
+      g.moveTo(drawSize * 0.45, 0);
+      g.lineTo(-drawSize * 0.35, -drawSize * 0.2);
+      g.lineTo(-drawSize * 0.2, 0);
+      g.lineTo(-drawSize * 0.35, drawSize * 0.2);
+      g.closePath();
+      g.fill();
+      g.stroke();
+    } else {
+      g.beginPath();
+      g.arc(0, 0, drawSize * 0.32, 0, TAU);
+      g.fill();
+      g.stroke();
+    }
+    g.restore();
+  }
+  function drawImpactEffectItem(g, eff) {
+    const prog = Math.max(0, Math.min(1, eff.age / Math.max(0.01, eff.life)));
+    const alpha = 1 - prog;
+    g.save();
+    if (eff.kind === "poison_puddle") {
+      g.globalAlpha = alpha * 0.52;
+      g.fillStyle = PALETTE.mint;
+      g.strokeStyle = PALETTE.poisonMoss;
+      g.lineWidth = 1.8;
+      g.beginPath();
+      g.ellipse(eff.x, eff.y + 6, eff.radius, eff.radius * 0.48, 0, 0, TAU);
+      g.fill();
+      g.stroke();
+      const bOff = Math.sin(eff.age * 9) * 5;
+      g.fillStyle = PALETTE.gold;
+      g.beginPath();
+      g.arc(eff.x - 7, eff.y + 4 - prog * 6, 2.5, 0, TAU);
+      g.arc(eff.x + 8, eff.y + 7 + bOff * 0.3, 3, 0, TAU);
+      g.fill();
+      g.restore();
+      return;
+    }
+    if (eff.kind === "crescent_slash") {
+      g.translate(eff.x, eff.y);
+      g.rotate(eff.angle);
+      g.globalAlpha = alpha * 0.9;
+      const r2 = eff.radius * (0.65 + prog * 0.45);
+      g.strokeStyle = eff.color;
+      g.lineWidth = 7 * alpha;
+      g.lineCap = "round";
+      g.beginPath();
+      g.arc(0, 0, r2, -Math.PI * 0.42, Math.PI * 0.42);
+      g.stroke();
+      g.strokeStyle = PALETTE.gold;
+      g.lineWidth = 3 * alpha;
+      g.beginPath();
+      g.arc(2, 0, r2 * 0.88, -Math.PI * 0.36, Math.PI * 0.36);
+      g.stroke();
+      g.restore();
+      return;
+    }
+    if (eff.kind === "ice_shatter") {
+      g.translate(eff.x, eff.y);
+      g.globalAlpha = alpha * 0.85;
+      const r2 = eff.radius * (0.4 + prog * 0.75);
+      g.strokeStyle = PALETTE.frostJade;
+      g.lineWidth = 2.4;
+      for (let k = 0; k < 6; k++) {
+        const a = k * Math.PI / 3 + prog * 0.4;
+        g.beginPath();
+        g.moveTo(Math.cos(a) * r2 * 0.25, Math.sin(a) * r2 * 0.25);
+        g.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
+        g.stroke();
+      }
+      g.restore();
+      return;
+    }
+    if (eff.kind === "melee_clash") {
+      g.translate(eff.x, eff.y);
+      g.globalAlpha = alpha;
+      const r2 = eff.radius * (0.45 + prog * 0.65);
+      g.strokeStyle = eff.color;
+      g.lineWidth = 2.5;
+      g.beginPath();
+      g.moveTo(-r2, -r2 * 0.5);
+      g.lineTo(r2, r2 * 0.5);
+      g.moveTo(-r2 * 0.5, r2);
+      g.lineTo(r2 * 0.5, -r2);
+      g.stroke();
+      g.restore();
+      return;
+    }
+    g.globalAlpha = alpha * 0.85;
+    const r = eff.radius * (0.35 + prog * 0.8);
+    g.strokeStyle = eff.color;
+    g.lineWidth = Math.max(1.5, 4.5 * alpha);
+    g.beginPath();
+    g.ellipse(eff.x, eff.y, r, r * 0.68, 0, 0, TAU);
+    g.stroke();
+    g.strokeStyle = PALETTE.gold;
+    g.lineWidth = Math.max(1, 2 * alpha);
+    g.beginPath();
+    g.ellipse(eff.x, eff.y, r * 0.65, r * 0.44, 0, 0, TAU);
+    g.stroke();
     g.restore();
   }
   function drawCompanionPet(g, petId, x, y, t, customImg = null, size = 30) {
@@ -4686,6 +5201,17 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
         recoil: inst.recoil
       });
       g.restore();
+      if (inst.muzzleFlash > 0) {
+        drawTowerMuzzleFlash(
+          g,
+          inst.id,
+          inst.star,
+          slot.cx,
+          slot.cy - 2,
+          inst.fireAngle,
+          inst.muzzleFlash
+        );
+      }
       g.fillStyle = inst.star >= 3 ? PALETTE.coral : PALETTE.woodDark;
       roundRectPath(g, slot.x + 4, slot.y + slot.h - 15, slot.w - 8, 13, 4);
       g.fill();
@@ -4700,6 +5226,11 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       }
       g.globalAlpha = 1;
     }
+    for (const eff of state.effects) {
+      if (eff.kind === "poison_puddle") {
+        drawImpactEffectItem(g, eff);
+      }
+    }
     for (const s of state.soldiers) {
       const soldierKey = s.elite ? "soldier_elite" : "soldier_guard";
       drawBarracksSoldier(
@@ -4708,7 +5239,11 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
         s.y,
         s.elite,
         s.hp / Math.max(1, s.maxHp),
-        customImages[soldierKey] || null
+        customImages[soldierKey] || null,
+        s.walkPhase,
+        s.isMoving,
+        s.attackAnimTimer,
+        s.hurtFlash
       );
     }
     const ENEMY_SLOT_MAP = {
@@ -4722,14 +5257,17 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       boss: "boss_final"
     };
     for (const e of state.enemies) {
-      const sz = e.isBoss ? 58 : e.isElite ? 44 : e.archetype === "mini" ? 24 : 34;
+      const sz = e.isBoss ? 58 : e.isElite ? 44 : e.archetype === "mini" ? 24 : 35;
       const slotKey = ENEMY_SLOT_MAP[e.archetype] || "enemy_grunt";
+      const pose = resolveUnitAnimPose(e.walkPhase, e.isMoving, e.attackAnimTimer, 1);
+      const flyBob = e.isFlying ? Math.sin(e.wobble * 1.3) * 2.2 : 0;
       g.save();
-      const bob = Math.sin(e.wobble) * 1.6;
-      g.translate(e.x, e.y + bob);
+      g.translate(e.x, e.y + pose.offsetY + flyBob);
       drawCharacterSlot(g, slotKey, sz, customImages[slotKey] || null, {
         hurtFlash: e.hurtFlash,
-        archetype: e.archetype
+        archetype: e.archetype,
+        frameIndex: pose.frameIndex,
+        swayAngle: pose.swayAngle
       });
       if (e.freezeTimer > 0) {
         g.strokeStyle = PALETTE.frostJade;
@@ -4836,11 +5374,13 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       g.fillStyle = PALETTE.wood;
       g.fillRect(mx, L.gateY - 4, 14, 6);
     }
+    for (const eff of state.effects) {
+      if (eff.kind !== "poison_puddle") {
+        drawImpactEffectItem(g, eff);
+      }
+    }
     for (const p of state.projectiles) {
-      g.fillStyle = p.color;
-      g.beginPath();
-      g.arc(p.x, p.y, p.kind === "cannon" ? 5.5 : 3.6, 0, Math.PI * 2);
-      g.fill();
+      drawProjectileItem(g, p, customImages);
     }
     for (const arc of state.arcs) {
       if (arc.points.length < 2) continue;
@@ -5476,7 +6016,14 @@ var cancelAnimationFrame = function (id) { return (__wxRoot.cancelAnimationFrame
       "boss_qiongqi",
       "boss_taotie",
       "boss_hundun",
-      "boss_final"
+      "boss_final",
+      "proj_arrow",
+      "proj_cannon",
+      "proj_ice",
+      "proj_thunder",
+      "proj_poison",
+      "proj_talisman",
+      "proj_venom_dagger"
     ];
     const customImages = {};
     const loadingSlots = {};

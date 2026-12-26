@@ -125,6 +125,13 @@ interface HostGameGlobal {
     'boss_taotie',
     'boss_hundun',
     'boss_final',
+    'proj_arrow',
+    'proj_cannon',
+    'proj_ice',
+    'proj_thunder',
+    'proj_poison',
+    'proj_talisman',
+    'proj_venom_dagger',
   ];
   const customImages: Record<string, HTMLImageElement | null> = {};
   const loadingSlots: Record<string, boolean> = {};

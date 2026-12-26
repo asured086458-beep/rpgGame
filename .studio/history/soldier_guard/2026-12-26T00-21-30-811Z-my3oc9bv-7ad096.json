@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-26T00:21:30.812Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/soldier_guard/2026-12-26T00-21-30-811Z-my3oc9bv-7ad096-soldier_guard.png",
+  "spec": {
+    "file": "assets/soldier_guard.png",
+    "label": "蜀道刀盾兵",
+    "size": [
+      320,
+      320
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "soldier_guard",
+    "file": "assets/soldier_guard.png",
+    "source": "edited",
+    "appliedAt": "2026-12-25T23:54:22.720Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "f41bb97e328ae5ab3785579f8a968e907f1d3fa71413881152cc3f0afa913c43"
+  }
+}

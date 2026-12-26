@@ -21,6 +21,10 @@ import {
   drawCharacterSlot,
   drawCompanionPet,
   drawContactShadow,
+  drawImpactEffectItem,
+  drawProjectileItem,
+  drawTowerMuzzleFlash,
+  resolveUnitAnimPose,
   roundRectPath,
 } from './characters';
 
@@ -953,6 +957,18 @@ function renderBattleScreen(
     });
     g.restore();
 
+    if (inst.muzzleFlash > 0) {
+      drawTowerMuzzleFlash(
+        g,
+        inst.id,
+        inst.star,
+        slot.cx,
+        slot.cy - 2,
+        inst.fireAngle,
+        inst.muzzleFlash,
+      );
+    }
+
     // 星级徽章与短名
     g.fillStyle = inst.star >= 3 ? PALETTE.coral : PALETTE.woodDark;
     roundRectPath(g, slot.x + 4, slot.y + slot.h - 15, slot.w - 8, 13, 4);
@@ -970,7 +986,14 @@ function renderBattleScreen(
     g.globalAlpha = 1;
   }
 
-  // 5. 兵营驻道卫兵
+  // 4.8 地面残留毒滩特效（置于单位脚下）
+  for (const eff of state.effects) {
+    if (eff.kind === 'poison_puddle') {
+      drawImpactEffectItem(g, eff);
+    }
+  }
+
+  // 5. 兵营驻道卫兵（支持出帐跑步与近战挥砍 2×2 序列帧）
   for (const s of state.soldiers) {
     const soldierKey = s.elite ? 'soldier_elite' : 'soldier_guard';
     drawBarracksSoldier(
@@ -980,10 +1003,14 @@ function renderBattleScreen(
       s.elite,
       s.hp / Math.max(1, s.maxHp),
       customImages[soldierKey] || null,
+      s.walkPhase,
+      s.isMoving,
+      s.attackAnimTimer,
+      s.hurtFlash,
     );
   }
 
-  // 6. 三路敌军与词缀角标（按兵种差异化匹配专属潮玩贴图）
+  // 6. 三路敌军与词缀角标（按兵种播放专属 2×2 四拍行走循环与攻击帧）
   const ENEMY_SLOT_MAP: Record<string, string> = {
     grunt: 'enemy_grunt',
     mini: 'enemy_grunt',
@@ -995,14 +1022,18 @@ function renderBattleScreen(
     boss: 'boss_final',
   };
   for (const e of state.enemies) {
-    const sz = e.isBoss ? 58 : e.isElite ? 44 : e.archetype === 'mini' ? 24 : 34;
+    const sz = e.isBoss ? 58 : e.isElite ? 44 : e.archetype === 'mini' ? 24 : 35;
     const slotKey = ENEMY_SLOT_MAP[e.archetype] || 'enemy_grunt';
+    const pose = resolveUnitAnimPose(e.walkPhase, e.isMoving, e.attackAnimTimer, 1);
+    const flyBob = e.isFlying ? Math.sin(e.wobble * 1.3) * 2.2 : 0;
+
     g.save();
-    const bob = Math.sin(e.wobble) * 1.6;
-    g.translate(e.x, e.y + bob);
+    g.translate(e.x, e.y + pose.offsetY + flyBob);
     drawCharacterSlot(g, slotKey, sz, customImages[slotKey] || null, {
       hurtFlash: e.hurtFlash,
       archetype: e.archetype,
+      frameIndex: pose.frameIndex,
+      swayAngle: pose.swayAngle,
     });
 
     // 状态圈（冰冻/中毒）
@@ -1129,12 +1160,14 @@ function renderBattleScreen(
     g.fillRect(mx, L.gateY - 4, 14, 6);
   }
 
-  // 9. 弹道、闪电链、粒子、飘字与拖拽浮影
+  // 9. 专属 3D 实体物品弹道、命中爆散/刀气特效、闪电链与粒子
+  for (const eff of state.effects) {
+    if (eff.kind !== 'poison_puddle') {
+      drawImpactEffectItem(g, eff);
+    }
+  }
   for (const p of state.projectiles) {
-    g.fillStyle = p.color;
-    g.beginPath();
-    g.arc(p.x, p.y, p.kind === 'cannon' ? 5.5 : 3.6, 0, Math.PI * 2);
-    g.fill();
+    drawProjectileItem(g, p, customImages);
   }
   for (const arc of state.arcs) {
     if (arc.points.length < 2) continue;

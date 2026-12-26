@@ -1,0 +1,26 @@
+{
+  "savedAt": "2026-12-26T00:21:30.835Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/boss_final/2026-12-26T00-21-30-832Z-my3oc9cg-595118-boss_final.png",
+  "spec": {
+    "file": "assets/boss_final.png",
+    "label": "九幽魔尊",
+    "size": [
+      416,
+      416
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "boss_final",
+    "file": "assets/boss_final.png",
+    "source": "edited",
+    "appliedAt": "2026-12-25T14:14:18.194Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "91b68ba29ef86c6f0e0c4f2f3376663e8f5d25463d4533dc7f7dca9026cf78b0",
+    "basedOn": {
+      "source": "edited",
+      "file": "assets/boss_final.svg",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+    }
+  }
+}

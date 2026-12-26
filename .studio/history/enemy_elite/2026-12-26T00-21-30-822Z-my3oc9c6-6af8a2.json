@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-26T00:21:30.822Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/enemy_elite/2026-12-26T00-21-30-822Z-my3oc9c6-6af8a2-enemy_elite.png",
+  "spec": {
+    "file": "assets/enemy_elite.png",
+    "label": "裂甲魔统领",
+    "size": [
+      384,
+      384
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "enemy_elite",
+    "file": "assets/enemy_elite.png",
+    "source": "edited",
+    "appliedAt": "2026-12-25T23:54:22.722Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "270a6d81f544b88b7fbabcd297bd258d8f05257a049af8fd23de70a92a56770b"
+  }
+}

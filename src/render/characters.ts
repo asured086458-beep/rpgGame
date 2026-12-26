@@ -1,5 +1,6 @@
 import { PALETTE } from '../config/palette';
-import { PetId, PromotionId } from '../types';
+import { ImpactEffect, Projectile } from '../core/state';
+import { PetId, PromotionId, TowerId } from '../types';
 
 export interface CharacterRenderOpts {
   star?: number;
@@ -8,6 +9,44 @@ export interface CharacterRenderOpts {
   hurtFlash?: number;
   time?: number;
   archetype?: string;
+  frameIndex?: 0 | 1 | 2 | 3;
+  swayAngle?: number;
+}
+
+export const SHEET_2X2_SLOTS = new Set<string>([
+  'soldier_guard',
+  'soldier_elite',
+  'enemy_grunt',
+  'enemy_runner',
+  'enemy_brute',
+  'enemy_flyer',
+  'enemy_shaman',
+  'enemy_elite',
+  'boss_final',
+]);
+
+const WALK_SEQUENCE: Array<0 | 1 | 2 | 1> = [0, 1, 2, 1];
+
+export function resolveUnitAnimPose(
+  walkPhase: number,
+  isMoving: boolean,
+  attackAnimTimer: number,
+  lungeDir: 1 | -1,
+): { frameIndex: 0 | 1 | 2 | 3; offsetY: number; swayAngle: number } {
+  if (attackAnimTimer > 0) {
+    const t = Math.min(1, attackAnimTimer / 0.36);
+    const lunge = Math.sin(t * Math.PI) * 5.5 * lungeDir;
+    return { frameIndex: 3, offsetY: lunge, swayAngle: 0 };
+  }
+  if (isMoving) {
+    const stepIdx = ((Math.floor(walkPhase) % 4) + 4) % 4;
+    const frameIndex = WALK_SEQUENCE[stepIdx];
+    const sub = walkPhase - Math.floor(walkPhase);
+    const hop = -Math.sin(sub * Math.PI) * 2.1;
+    const swayAngle = stepIdx === 0 ? -0.042 : stepIdx === 2 ? 0.042 : 0;
+    return { frameIndex, offsetY: hop, swayAngle };
+  }
+  return { frameIndex: 1, offsetY: 0, swayAngle: 0 };
 }
 
 const TAU = Math.PI * 2;
@@ -173,11 +212,14 @@ export function drawCharacterSlot(
   const recoil = opts.recoil || 0;
 
   g.save();
+  if (opts.swayAngle) {
+    g.rotate(opts.swayAngle);
+  }
   if (recoil > 0) {
     g.scale(1 + recoil * 0.08, 1 - recoil * 0.06);
   }
 
-  // 若已替换为 AI 精修 PNG 贴图，统一叠加右下接地阴影、觉醒/高星底座光环与受击闪白
+  // 若已替换为 AI 精修 PNG 贴图（支持单帧与 2×2 四帧序列帧图集）
   if (customImg && customImg.complete && (customImg.naturalWidth || customImg.width) > 0) {
     const isAir = opts.archetype === 'flyer';
     drawContactShadow(g, 0, (isAir ? 44 : 38) * s, 26 * s, 7.5 * s);
@@ -194,11 +236,21 @@ export function drawCharacterSlot(
 
     const iw = customImg.naturalWidth || customImg.width || size;
     const ih = customImg.naturalHeight || customImg.height || size;
-    const ar = iw / ih;
     const targetBox = size * 0.96;
-    const dw = ar >= 1 ? targetBox : targetBox * ar;
-    const dh = ar >= 1 ? targetBox / ar : targetBox;
-    g.drawImage(customImg, -dw * 0.5, -dh * 0.52, dw, dh);
+
+    if (SHEET_2X2_SLOTS.has(slotKey) && iw >= 260 && ih >= 260) {
+      const cellW = Math.floor(iw / 2);
+      const cellH = Math.floor(ih / 2);
+      const fi = opts.frameIndex ?? 1;
+      const sx = (fi % 2) * cellW;
+      const sy = Math.floor(fi / 2) * cellH;
+      g.drawImage(customImg, sx, sy, cellW, cellH, -targetBox * 0.5, -targetBox * 0.54, targetBox, targetBox);
+    } else {
+      const ar = iw / ih;
+      const dw = ar >= 1 ? targetBox : targetBox * ar;
+      const dh = ar >= 1 ? targetBox / ar : targetBox;
+      g.drawImage(customImg, -dw * 0.5, -dh * 0.52, dw, dh);
+    }
 
     if (opts.hurtFlash && opts.hurtFlash > 0) {
       g.globalAlpha = 0.42;
@@ -903,14 +955,41 @@ export function drawBarracksSoldier(
   elite: boolean,
   hpRatio: number,
   customImg: HTMLImageElement | null = null,
+  walkPhase = 0,
+  isMoving = false,
+  attackAnimTimer = 0,
+  hurtFlash = 0,
 ): void {
+  const pose = resolveUnitAnimPose(walkPhase, isMoving, attackAnimTimer, -1);
   g.save();
-  g.translate(x, y);
-  drawContactShadow(g, 0, 12, 11, 3.8);
+  g.translate(x, y + pose.offsetY);
+  drawContactShadow(g, 0, 12 - pose.offsetY * 0.4, 11, 3.8);
+
+  if (pose.swayAngle) {
+    g.rotate(pose.swayAngle);
+  }
 
   if (customImg && customImg.complete && (customImg.naturalWidth || customImg.width) > 0) {
-    const sz = elite ? 32 : 28;
-    g.drawImage(customImg, -sz * 0.5, -sz * 0.58, sz, sz);
+    const sz = elite ? 33 : 29;
+    const iw = customImg.naturalWidth || customImg.width;
+    const ih = customImg.naturalHeight || customImg.height;
+    if (iw >= 260 && ih >= 260) {
+      const cellW = Math.floor(iw / 2);
+      const cellH = Math.floor(ih / 2);
+      const sx = (pose.frameIndex % 2) * cellW;
+      const sy = Math.floor(pose.frameIndex / 2) * cellH;
+      g.drawImage(customImg, sx, sy, cellW, cellH, -sz * 0.5, -sz * 0.58, sz, sz);
+    } else {
+      g.drawImage(customImg, -sz * 0.5, -sz * 0.58, sz, sz);
+    }
+    if (hurtFlash > 0) {
+      g.globalAlpha = 0.42;
+      g.fillStyle = PALETTE.creamSoft;
+      g.beginPath();
+      g.arc(0, -2, sz * 0.35, 0, TAU);
+      g.fill();
+      g.globalAlpha = 1;
+    }
   } else {
     g.strokeStyle = PALETTE.ink;
     g.lineWidth = 2;
@@ -930,11 +1009,322 @@ export function drawBarracksSoldier(
     g.stroke();
   }
 
-  // 血条
+  // 血条保持水平不随身体摇摆倾斜
+  if (pose.swayAngle) {
+    g.rotate(-pose.swayAngle);
+  }
   g.fillStyle = PALETTE.woodDark;
   g.fillRect(-9, -20, 18, 3.5);
   g.fillStyle = PALETTE.hpGreen;
   g.fillRect(-9, -20, Math.max(0, 18 * hpRatio), 3.5);
+  g.restore();
+}
+
+/**
+ * 防御塔开火瞬间的塔口闪光 / 炮口火烟 / 法阵脉冲反馈
+ */
+export function drawTowerMuzzleFlash(
+  g: CanvasRenderingContext2D,
+  towerId: TowerId,
+  star: number,
+  cx: number,
+  cy: number,
+  fireAngle: number,
+  flashTimer: number,
+): void {
+  if (flashTimer <= 0) return;
+  const alpha = Math.min(1, flashTimer / 0.22);
+  g.save();
+  g.globalAlpha = alpha;
+
+  if (towerId === 'barracks') {
+    // 营门出兵暖金亮光
+    g.fillStyle = PALETTE.gold;
+    g.beginPath();
+    g.arc(cx, cy + 10, 8 * alpha, 0, TAU);
+    g.fill();
+    g.restore();
+    return;
+  }
+
+  if (towerId === 'thunder') {
+    // 法坛雷鼓激波环
+    g.strokeStyle = PALETTE.gold;
+    g.lineWidth = star >= 3 ? 2.8 : 2;
+    g.beginPath();
+    g.arc(cx, cy - 8, 10 + (1 - alpha) * 14, 0, TAU);
+    g.stroke();
+    g.restore();
+    return;
+  }
+
+  if (towerId === 'poison') {
+    // 毒鼎冒泡迸溅
+    g.fillStyle = PALETTE.mint;
+    g.beginPath();
+    g.arc(cx - 5, cy - 15 - (1 - alpha) * 6, 3.5, 0, TAU);
+    g.arc(cx + 6, cy - 17 - (1 - alpha) * 7, 4, 0, TAU);
+    g.fill();
+    g.restore();
+    return;
+  }
+
+  const mx = cx + Math.cos(fireAngle) * 14;
+  const my = cy - 6 + Math.sin(fireAngle) * 14;
+  g.translate(mx, my);
+  g.rotate(fireAngle);
+
+  if (towerId === 'cannon') {
+    g.fillStyle = PALETTE.coral;
+    g.beginPath();
+    g.arc(2, 0, (star >= 3 ? 9 : 7) * alpha, 0, TAU);
+    g.fill();
+    g.fillStyle = PALETTE.gold;
+    g.beginPath();
+    g.arc(0, 0, 4.5 * alpha, 0, TAU);
+    g.fill();
+  } else if (towerId === 'ice') {
+    g.strokeStyle = PALETTE.creamSoft;
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(-5, 0);
+    g.lineTo(7, 0);
+    g.moveTo(1, -5);
+    g.lineTo(1, 5);
+    g.stroke();
+  } else {
+    // 连弩弓弦破风闪
+    g.strokeStyle = star >= 3 ? PALETTE.gold : PALETTE.creamSoft;
+    g.lineWidth = 2.2;
+    g.beginPath();
+    g.moveTo(-2, -6);
+    g.quadraticCurveTo(5, 0, -2, 6);
+    g.stroke();
+  }
+  g.restore();
+}
+
+const PROJ_SLOT_MAP: Record<Projectile['kind'], string> = {
+  arrow: 'proj_arrow',
+  cannon: 'proj_cannon',
+  ice: 'proj_ice',
+  thunder_orb: 'proj_thunder',
+  poison: 'proj_poison',
+  talisman: 'proj_talisman',
+  venom_dagger: 'proj_venom_dagger',
+};
+
+/**
+ * 绘制 6 大防御塔与 3 大英雄射出的 3D 潮玩实体物品（支持朝向旋转、高抛投影、3★放大与金色尾迹）
+ */
+export function drawProjectileItem(
+  g: CanvasRenderingContext2D,
+  p: Projectile,
+  customImages: Record<string, HTMLImageElement | null>,
+): void {
+  const starScale = p.star >= 3 ? 1.26 : 1.0;
+
+  // 1. 抛物线投射物的地面分离落影（石炮弹、毒药瓮）
+  const lift = Math.max(0, p.groundY - p.y);
+  if (p.arcHeight > 0) {
+    const shadowScale = Math.max(0.55, 1 - lift / 130);
+    g.save();
+    g.fillStyle = PALETTE.contactShadow;
+    g.beginPath();
+    g.ellipse(
+      p.groundX,
+      p.groundY + 4,
+      7.5 * shadowScale * starScale,
+      3.4 * shadowScale * starScale,
+      0,
+      0,
+      TAU,
+    );
+    g.fill();
+    g.restore();
+  }
+
+  // 2. 速度流光尾迹（3★+ 强化金色/属性流光带）
+  g.save();
+  const tailLen = (p.star >= 3 ? 19 : 12) * (p.kind === 'cannon' ? 0.75 : 1);
+  const tailX = p.x - Math.cos(p.angle) * tailLen;
+  const tailY = p.y - Math.sin(p.angle) * tailLen;
+  g.strokeStyle =
+    p.star >= 3 && (p.kind === 'arrow' || p.kind === 'thunder_orb')
+      ? PALETTE.gold
+      : p.kind === 'ice'
+        ? PALETTE.frostJade
+        : p.kind === 'poison' || p.kind === 'venom_dagger'
+          ? PALETTE.mint
+          : p.color;
+  g.globalAlpha = p.star >= 3 ? 0.65 : 0.4;
+  g.lineWidth = (p.star >= 3 ? 4.2 : 2.5);
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(tailX, tailY);
+  g.lineTo(p.x, p.y);
+  g.stroke();
+  g.restore();
+
+  // 3. 绘制对应的 3D 实体物品贴图
+  const slotKey = PROJ_SLOT_MAP[p.kind];
+  const img = customImages[slotKey] || null;
+  const apexBoost = 1 + Math.min(0.24, lift * 0.0045);
+  const baseSize =
+    p.kind === 'arrow'
+      ? 23
+      : p.kind === 'venom_dagger'
+        ? 21
+        : p.kind === 'ice'
+          ? 21
+          : p.kind === 'talisman'
+            ? 21
+            : p.kind === 'cannon'
+              ? 19
+              : p.kind === 'poison'
+                ? 19
+                : 19;
+  const drawSize = baseSize * starScale * apexBoost;
+
+  g.save();
+  g.translate(p.x, p.y);
+  const useSpin = p.kind === 'cannon' || p.kind === 'poison' || p.kind === 'thunder_orb';
+  g.rotate(useSpin ? p.spin : p.angle);
+
+  if (p.star >= 3) {
+    // 3★+ 物品底衬金辉柔环
+    g.save();
+    g.globalAlpha = 0.34;
+    g.fillStyle = PALETTE.gold;
+    g.beginPath();
+    g.arc(0, 0, drawSize * 0.46, 0, TAU);
+    g.fill();
+    g.restore();
+  }
+
+  if (img && img.complete && (img.naturalWidth || img.width) > 0) {
+    g.drawImage(img, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+    g.restore();
+    return;
+  }
+
+  // 贴图加载前的矢量兜底造型
+  g.fillStyle = p.color;
+  g.strokeStyle = PALETTE.ink;
+  g.lineWidth = 1.6;
+  if (p.kind === 'arrow' || p.kind === 'venom_dagger') {
+    g.beginPath();
+    g.moveTo(drawSize * 0.45, 0);
+    g.lineTo(-drawSize * 0.35, -drawSize * 0.2);
+    g.lineTo(-drawSize * 0.2, 0);
+    g.lineTo(-drawSize * 0.35, drawSize * 0.2);
+    g.closePath();
+    g.fill();
+    g.stroke();
+  } else {
+    g.beginPath();
+    g.arc(0, 0, drawSize * 0.32, 0, TAU);
+    g.fill();
+    g.stroke();
+  }
+  g.restore();
+}
+
+/**
+ * 绘制地面毒滩、石炮震波、玄冰碎晶、引雷爆环与盾卫裂地弧形刀气
+ */
+export function drawImpactEffectItem(g: CanvasRenderingContext2D, eff: ImpactEffect): void {
+  const prog = Math.max(0, Math.min(1, eff.age / Math.max(0.01, eff.life)));
+  const alpha = 1 - prog;
+  g.save();
+
+  if (eff.kind === 'poison_puddle') {
+    g.globalAlpha = alpha * 0.52;
+    g.fillStyle = PALETTE.mint;
+    g.strokeStyle = PALETTE.poisonMoss;
+    g.lineWidth = 1.8;
+    g.beginPath();
+    g.ellipse(eff.x, eff.y + 6, eff.radius, eff.radius * 0.48, 0, 0, TAU);
+    g.fill();
+    g.stroke();
+    // 毒液气泡
+    const bOff = Math.sin(eff.age * 9) * 5;
+    g.fillStyle = PALETTE.gold;
+    g.beginPath();
+    g.arc(eff.x - 7, eff.y + 4 - prog * 6, 2.5, 0, TAU);
+    g.arc(eff.x + 8, eff.y + 7 + bOff * 0.3, 3, 0, TAU);
+    g.fill();
+    g.restore();
+    return;
+  }
+
+  if (eff.kind === 'crescent_slash') {
+    g.translate(eff.x, eff.y);
+    g.rotate(eff.angle);
+    g.globalAlpha = alpha * 0.9;
+    const r = eff.radius * (0.65 + prog * 0.45);
+    g.strokeStyle = eff.color;
+    g.lineWidth = 7 * alpha;
+    g.lineCap = 'round';
+    g.beginPath();
+    g.arc(0, 0, r, -Math.PI * 0.42, Math.PI * 0.42);
+    g.stroke();
+
+    g.strokeStyle = PALETTE.gold;
+    g.lineWidth = 3 * alpha;
+    g.beginPath();
+    g.arc(2, 0, r * 0.88, -Math.PI * 0.36, Math.PI * 0.36);
+    g.stroke();
+    g.restore();
+    return;
+  }
+
+  if (eff.kind === 'ice_shatter') {
+    g.translate(eff.x, eff.y);
+    g.globalAlpha = alpha * 0.85;
+    const r = eff.radius * (0.4 + prog * 0.75);
+    g.strokeStyle = PALETTE.frostJade;
+    g.lineWidth = 2.4;
+    for (let k = 0; k < 6; k++) {
+      const a = (k * Math.PI) / 3 + prog * 0.4;
+      g.beginPath();
+      g.moveTo(Math.cos(a) * r * 0.25, Math.sin(a) * r * 0.25);
+      g.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      g.stroke();
+    }
+    g.restore();
+    return;
+  }
+
+  if (eff.kind === 'melee_clash') {
+    g.translate(eff.x, eff.y);
+    g.globalAlpha = alpha;
+    const r = eff.radius * (0.45 + prog * 0.65);
+    g.strokeStyle = eff.color;
+    g.lineWidth = 2.5;
+    g.beginPath();
+    g.moveTo(-r, -r * 0.5);
+    g.lineTo(r, r * 0.5);
+    g.moveTo(-r * 0.5, r);
+    g.lineTo(r * 0.5, -r);
+    g.stroke();
+    g.restore();
+    return;
+  }
+
+  // cannon_blast / thunder_burst / talisman_seal 扩散冲击波圆环
+  g.globalAlpha = alpha * 0.85;
+  const r = eff.radius * (0.35 + prog * 0.8);
+  g.strokeStyle = eff.color;
+  g.lineWidth = Math.max(1.5, 4.5 * alpha);
+  g.beginPath();
+  g.ellipse(eff.x, eff.y, r, r * 0.68, 0, 0, TAU);
+  g.stroke();
+  g.strokeStyle = PALETTE.gold;
+  g.lineWidth = Math.max(1, 2 * alpha);
+  g.beginPath();
+  g.ellipse(eff.x, eff.y, r * 0.65, r * 0.44, 0, 0, TAU);
+  g.stroke();
   g.restore();
 }
 
