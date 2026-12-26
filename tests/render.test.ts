@@ -8,6 +8,7 @@ import { loadSprites } from '../src/render/spriteLoader';
 import { AtlasEntry, blitSprite, Sprite, SpriteMap, spriteFromAtlas, spriteFromImage, SpriteSource } from '../src/render/sprites';
 import { fitFont, wrapText } from '../src/render/text';
 import { titleAnchors } from '../src/render/titleArt';
+import { HEALTH_NOTICE, renderLoadingScreen } from '../src/render/ui';
 import { createLayout } from './support/referencePlayer';
 
 const SCREENS = [
@@ -196,6 +197,32 @@ describe('场景与精英', () => {
       expect(a.heroY - a.heroSize * 0.52, name).toBeGreaterThan(a.titleY + 82);
       expect(a.plinthY + 19, name).toBeLessThan(a.panelTop - 36);
       expect(a.panelTop + 274, name).toBeLessThanOrEqual(L.H);
+    }
+  });
+});
+
+describe('健康游戏忠告', () => {
+  it('四句忠告在各种屏幕的加载画面上都完整显示', () => {
+    for (const [w, h] of SCREENS) {
+      const L = createLayout(w, h);
+      const texts: Array<{ text: string; y: number }> = [];
+      const gradient = { addColorStop: () => undefined };
+      const g = new Proxy({} as Record<string, unknown>, {
+        get: (target, key: string) => {
+          if (key === 'fillText') return (text: string, _x: number, y: number) => texts.push({ text, y });
+          if (key.startsWith('create')) return () => gradient;
+          return key in target ? target[key] : () => undefined;
+        },
+      }) as unknown as CanvasRenderingContext2D;
+      const hits = renderLoadingScreen(g, { width: w, height: h } as HTMLCanvasElement, L, 0);
+      expect(hits).toHaveLength(0);
+      const dotsBottom = titleAnchors(L).panelTop + 88;
+      for (const line of ['健康游戏忠告', ...HEALTH_NOTICE]) {
+        const drawn = texts.filter((t) => t.text === line);
+        expect(drawn, `${w}×${h} ${line}`).toHaveLength(1);
+        expect(drawn[0].y - 8, `${w}×${h}`).toBeGreaterThan(dotsBottom);
+        expect(drawn[0].y + 8, `${w}×${h}`).toBeLessThan(L.safeBottom);
+      }
     }
   });
 });

@@ -63,6 +63,9 @@ interface HostGameGlobal extends SpriteConfig {
 /** Taps can only reach the canvas this long into an ad if its close event was lost. */
 const AD_STUCK_MS = 8000;
 
+/** The health notice on the loading screen stays at least this long, so that it can be read. */
+const NOTICE_MS = 2500;
+
 (function bootstrap() {
   const winAny = window as unknown as Record<string, unknown>;
   const GAME: HostGameGlobal = (winAny.GAME as HostGameGlobal) || {};
@@ -793,6 +796,7 @@ const AD_STUCK_MS = 8000;
 
   // 9. 60 FPS 动画主循环
   let lastMs = 0;
+  let firstFrameMs: number | null = null;
 
   /**
    * Frame timestamps jitter around multiples of the 60 Hz step. Rounding small deviations keeps
@@ -818,7 +822,8 @@ const AD_STUCK_MS = 8000;
     updateSimulation(state, dt, L, emitPhase);
     sfx.warmUp();
     music.update(pickSong(), state.phase === 'playing' && state.battleModal !== 'none');
-    activeHitTargets = loader.isReady()
+    if (firstFrameMs === null) firstFrameMs = nowMs;
+    activeHitTargets = loader.isReady() && nowMs - firstFrameMs >= NOTICE_MS
       ? renderFullGame(ctx, canvas!, state, L, sprites, nowMs / 1000)
       : renderLoadingScreen(ctx, canvas!, L, nowMs / 1000);
   }

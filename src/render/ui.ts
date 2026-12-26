@@ -250,7 +250,15 @@ function drawDamageNumber(g: CanvasRenderingContext2D, d: DamageNumber): void {
   g.restore();
 }
 
-/** Title picture without controls, shown for the moment until the first image is there. */
+/** Official wording of the notice that games in China show at start; do not rephrase. */
+export const HEALTH_NOTICE = [
+  '抵制不良游戏，拒绝盗版游戏。',
+  '注意自我保护，谨防受骗上当。',
+  '适度游戏益脑，沉迷游戏伤身。',
+  '合理安排时间，享受健康生活。',
+];
+
+/** Title picture without controls, shown until the notice was readable and the first image is there. */
 export function renderLoadingScreen(
   g: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
@@ -275,6 +283,14 @@ export function renderLoadingScreen(
     g.fill();
   }
   g.globalAlpha = 1;
+
+  const lineH = 20;
+  const lastLineY = L.safeBottom - 18;
+  const firstLineY = lastLineY - (HEALTH_NOTICE.length - 1) * lineH;
+  setFont(g, 14, 'bold');
+  g.fillText('健康游戏忠告', L.W * 0.5, firstLineY - 25);
+  setFont(g, 13, '600');
+  HEALTH_NOTICE.forEach((line, i) => g.fillText(line, L.W * 0.5, firstLineY + i * lineH));
   return [];
 }
 
