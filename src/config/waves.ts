@@ -241,7 +241,14 @@ export function buildWaveDef(waveNum: number, difficultyLevel: number): WaveDef 
       rewardGold: 48,
       groups: [
         { archetype: 'grunt', count: 8, affixes: [], hpMult: 1.4, speedMult: 1.0 },
-        { archetype: 'elite', count: 1, affixes: pickAffixes(['shield']), hpMult: 5.8, speedMult: 0.8 },
+        {
+          archetype: 'elite',
+          skin: 'enemy_vanguard',
+          count: 1,
+          affixes: pickAffixes(['shield']),
+          hpMult: 5.8,
+          speedMult: 0.8,
+        },
       ],
     };
   }
@@ -343,6 +350,7 @@ export function buildWaveDef(waveNum: number, difficultyLevel: number): WaveDef 
         { archetype: 'brute', count: 6, affixes: pickAffixes(['shield']), hpMult: 2.5, speedMult: 0.92 },
         {
           archetype: 'elite',
+          skin: 'enemy_twin',
           count: 2,
           affixes: pickAffixes(['shield', 'fast']).slice(0, 2),
           hpMult: 8.5,

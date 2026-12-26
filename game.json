@@ -30,6 +30,8 @@
     "enemy_flyer": { "file": "assets/enemy_flyer.png", "label": "机关魔飞鸢", "size": [320, 320], "transparent": true },
     "enemy_shaman": { "file": "assets/enemy_shaman.png", "label": "冥咒巫医", "size": [320, 320], "transparent": true },
     "enemy_elite": { "file": "assets/enemy_elite.png", "label": "裂甲魔统领", "size": [384, 384], "transparent": true },
+    "enemy_vanguard": { "file": "assets/enemy_vanguard.png", "label": "青旌先锋", "size": [384, 384], "transparent": true },
+    "enemy_twin": { "file": "assets/enemy_twin.png", "label": "双煞统领", "size": [384, 384], "transparent": true },
     "boss_trial": { "file": "assets/boss_trial.png", "label": "玄甲镇狱兽", "size": [224, 224], "transparent": true },
     "boss_qiongqi": { "file": "assets/boss_qiongqi.png", "label": "赤焰穷奇兽", "size": [224, 224], "transparent": true },
     "boss_taotie": { "file": "assets/boss_taotie.png", "label": "惊雷饕餮王", "size": [224, 224], "transparent": true },

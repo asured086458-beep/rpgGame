@@ -5,6 +5,8 @@ export const MIN_FONT_SIZE = 11.5;
 
 // Punctuation that must not start a line
 const NO_LINE_START = /^[，。、；：！？）】》%,.;:!?)\]]/;
+// Opening brackets must not end one
+const NO_LINE_END = /[（【《([]$/;
 const WRAP_CACHE_LIMIT = 400;
 const wrapCache = new Map<string, string[]>();
 
@@ -12,7 +14,13 @@ export function setFont(g: CanvasRenderingContext2D, size: number, weight: strin
   g.font = `${weight} ${Math.round(size * 10) / 10}px ${FONT_STACK}`;
 }
 
-/** Shrinks single-line text to fit maxW, but never below minSize. */
+const FIT_CACHE_LIMIT = 600;
+const fitCache = new Map<string, number>();
+
+/**
+ * Shrinks single-line text to fit maxW, but never below minSize. Measuring is slow and most
+ * labels stay the same from frame to frame, so the resulting size is remembered.
+ */
 export function fitFont(
   g: CanvasRenderingContext2D,
   text: string,
@@ -22,9 +30,21 @@ export function fitFont(
   minSize = MIN_FONT_SIZE,
 ): void {
   let s = Math.max(size, minSize);
-  setFont(g, s, weight);
-  while (s > minSize && g.measureText(text).width > maxW) {
-    s = Math.max(minSize, s - 0.8);
+  if (s > minSize) {
+    const key = `${size}|${maxW}|${weight}|${minSize}|${text}`;
+    const known = fitCache.get(key);
+    if (known !== undefined) {
+      setFont(g, known, weight);
+      return;
+    }
+    setFont(g, s, weight);
+    while (s > minSize && g.measureText(text).width > maxW) {
+      s = Math.max(minSize, s - 0.8);
+      setFont(g, s, weight);
+    }
+    if (fitCache.size >= FIT_CACHE_LIMIT) fitCache.clear();
+    fitCache.set(key, s);
+  } else {
     setFont(g, s, weight);
   }
 }
@@ -41,6 +61,7 @@ export function wrapText(text: string, maxW: number, measure: (s: string) => num
     }
     // Take the previous token along so that closing punctuation never starts a line
     const carried = NO_LINE_START.test(token) && line.length > 1 ? [line.pop() as string] : [];
+    if (line.length > 1 && NO_LINE_END.test(line[line.length - 1])) carried.unshift(line.pop() as string);
     lines.push(line.join('').trimEnd());
     line = token === ' ' ? carried : [...carried, token];
   }

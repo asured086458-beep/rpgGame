@@ -2,7 +2,8 @@ import { PALETTE } from '../config/palette';
 import { ImpactEffect, Projectile } from '../core/state';
 import { HURT_FLASH_TIME } from '../core/feedback';
 import { PetId, PromotionId, TowerId } from '../types';
-import { getHeroSheet, getWhiteSilhouette, HERO_RIGS, SpriteSource, spriteSize } from './sprites';
+import { drawEllipseShadow } from './shapeCache';
+import { blitSprite, getHeroSheet, HERO_RIGS, Sprite, SpriteMap } from './sprites';
 
 export interface CharacterRenderOpts {
   star?: number;
@@ -42,18 +43,6 @@ export function resolveHeroAnimPose(
   }
   return { frameIndex: 0, offsetY: 0, stretch: 1 + Math.sin(timeSec * 2.6) * 0.014 };
 }
-
-export const SHEET_2X2_SLOTS = new Set<string>([
-  'soldier_guard',
-  'soldier_elite',
-  'enemy_grunt',
-  'enemy_runner',
-  'enemy_brute',
-  'enemy_flyer',
-  'enemy_shaman',
-  'enemy_elite',
-  'boss_final',
-]);
 
 const WALK_SEQUENCE: Array<0 | 1 | 2 | 1> = [0, 1, 2, 1];
 
@@ -109,12 +98,7 @@ export function drawContactShadow(
   rx: number,
   ry: number,
 ): void {
-  g.save();
-  g.fillStyle = PALETTE.contactShadow;
-  g.beginPath();
-  g.ellipse(cx + rx * 0.12, cy, rx, ry, 0, 0, TAU);
-  g.fill();
-  g.restore();
+  drawEllipseShadow(g, cx + rx * 0.12, cy, rx, ry, PALETTE.contactShadow);
 }
 
 /**
@@ -233,7 +217,7 @@ export function drawCharacterSlot(
   g: CanvasRenderingContext2D,
   slotKey: string,
   size: number,
-  customImg: HTMLImageElement | null,
+  sprite: Sprite | null,
   opts: CharacterRenderOpts = {},
 ): void {
   const s = size / 100;
@@ -256,7 +240,7 @@ export function drawCharacterSlot(
   if (opts.facing === -1) g.scale(-1, 1);
 
   // 若已替换为 AI 精修 PNG 贴图（支持单帧与 2×2 四帧序列帧图集）
-  if (customImg && customImg.complete && (customImg.naturalWidth || customImg.width) > 0) {
+  if (sprite) {
     const isAir = opts.archetype === 'flyer';
     drawContactShadow(g, 0, (isAir ? 44 : 38) * s, 26 * s, 7.5 * s);
 
@@ -270,35 +254,21 @@ export function drawCharacterSlot(
       g.restore();
     }
 
-    const heroSheet = HERO_RIGS[slotKey] ? getHeroSheet(slotKey, customImg) : null;
-    const sprite: SpriteSource = heroSheet || customImg;
-    const { w: iw, h: ih } = spriteSize(sprite);
+    const heroSheet = HERO_RIGS[slotKey] ? getHeroSheet(slotKey, sprite) : null;
+    const drawn = heroSheet || sprite;
     const targetBox = size * 0.96;
-
-    const blit = (img: SpriteSource) => {
-      if (heroSheet || (SHEET_2X2_SLOTS.has(slotKey) && iw >= 260 && ih >= 260)) {
-        const cellW = Math.floor(iw / 2);
-        const cellH = Math.floor(ih / 2);
-        const fi = opts.frameIndex ?? (heroSheet ? 0 : 1);
-        const sx = (fi % 2) * cellW;
-        const sy = Math.floor(fi / 2) * cellH;
-        const top = heroSheet ? 0.52 : 0.54;
-        g.drawImage(img, sx, sy, cellW, cellH, -targetBox * 0.5, -targetBox * top, targetBox, targetBox);
-      } else {
-        const ar = iw / ih;
-        const dw = ar >= 1 ? targetBox : targetBox * ar;
-        const dh = ar >= 1 ? targetBox / ar : targetBox;
-        g.drawImage(img, -dw * 0.5, -dh * 0.52, dw, dh);
-      }
-    };
-    blit(sprite);
+    const longSide = Math.max(drawn.cellW, drawn.cellH);
+    const w = (targetBox * drawn.cellW) / longSide;
+    const h = (targetBox * drawn.cellH) / longSide;
+    // Unit sheets stand a little lower in their cells than single images
+    const isUnitSheet = !heroSheet && drawn.frames.length > 1;
+    const top = -h * (isUnitSheet ? 0.54 : 0.52);
+    const frame = opts.frameIndex ?? (isUnitSheet ? 1 : 0);
+    blitSprite(g, drawn, frame, -w * 0.5, top, w, h);
 
     if (opts.hurtFlash && opts.hurtFlash > 0) {
-      const white = getWhiteSilhouette(sprite);
-      if (white) {
-        g.globalAlpha *= Math.min(1, opts.hurtFlash / HURT_FLASH_TIME) * 0.85;
-        blit(white);
-      }
+      g.globalAlpha *= Math.min(1, opts.hurtFlash / HURT_FLASH_TIME) * 0.85;
+      blitSprite(g, drawn, frame, -w * 0.5, top, w, h, { white: true });
     }
     g.restore();
     return;
@@ -367,17 +337,12 @@ const DISSOLVE_STRIPS = 6;
  */
 export function drawDeathDissolve(
   g: CanvasRenderingContext2D,
-  img: SpriteSource | null,
+  sprite: Sprite | null,
   size: number,
   progress: number,
 ): void {
-  if (!img) return;
-  const { w, h } = spriteSize(img);
-  if (w <= 0) return;
-  const white = progress < 0.3 ? getWhiteSilhouette(img) : null;
-  const sprite = white || img;
-  const cellW = Math.floor(w / 2);
-  const stripH = Math.floor(h / 2) / DISSOLVE_STRIPS;
+  if (!sprite) return;
+  const white = progress < 0.3;
   const box = size * 0.96;
   const drift = Math.max(0, progress - 0.15);
 
@@ -387,17 +352,10 @@ export function drawDeathDissolve(
     // Upper strips fly further than the feet
     const rise = drift * box * 0.42 * (1 - i / DISSOLVE_STRIPS);
     const side = (i % 2 === 0 ? 1 : -1) * drift * drift * box * 0.3;
-    g.drawImage(
-      sprite,
-      cellW,
-      i * stripH,
-      cellW,
-      stripH,
-      -box * 0.5 + side,
-      -box * 0.54 + (i * box) / DISSOLVE_STRIPS - rise,
-      box,
-      box / DISSOLVE_STRIPS,
-    );
+    blitSprite(g, sprite, 1, -box * 0.5 + side, -box * 0.54 - rise, box, box, {
+      white,
+      rows: [i / DISSOLVE_STRIPS, (i + 1) / DISSOLVE_STRIPS],
+    });
   }
   g.restore();
 }
@@ -1038,7 +996,7 @@ export function drawBarracksSoldier(
   y: number,
   elite: boolean,
   hpRatio: number,
-  customImg: HTMLImageElement | null = null,
+  sprite: Sprite | null = null,
   walkPhase = 0,
   isMoving = false,
   attackAnimTimer = 0,
@@ -1053,26 +1011,12 @@ export function drawBarracksSoldier(
     g.rotate(pose.swayAngle);
   }
 
-  if (customImg && customImg.complete && (customImg.naturalWidth || customImg.width) > 0) {
+  if (sprite) {
     const sz = elite ? 33 : 29;
-    const iw = customImg.naturalWidth || customImg.width;
-    const ih = customImg.naturalHeight || customImg.height;
-    const blit = (img: SpriteSource) => {
-      if (iw >= 260 && ih >= 260) {
-        const cellW = Math.floor(iw / 2);
-        const cellH = Math.floor(ih / 2);
-        const sx = (pose.frameIndex % 2) * cellW;
-        const sy = Math.floor(pose.frameIndex / 2) * cellH;
-        g.drawImage(img, sx, sy, cellW, cellH, -sz * 0.5, -sz * 0.58, sz, sz);
-      } else {
-        g.drawImage(img, -sz * 0.5, -sz * 0.58, sz, sz);
-      }
-    };
-    blit(customImg);
-    const white = hurtFlash > 0 ? getWhiteSilhouette(customImg) : null;
-    if (white) {
+    blitSprite(g, sprite, pose.frameIndex, -sz * 0.5, -sz * 0.58, sz, sz);
+    if (hurtFlash > 0) {
       g.globalAlpha = Math.min(1, hurtFlash / HURT_FLASH_TIME) * 0.85;
-      blit(white);
+      blitSprite(g, sprite, pose.frameIndex, -sz * 0.5, -sz * 0.58, sz, sz, { white: true });
       g.globalAlpha = 1;
     }
   } else {
@@ -1205,7 +1149,7 @@ const PROJ_SLOT_MAP: Record<Projectile['kind'], string> = {
 export function drawProjectileItem(
   g: CanvasRenderingContext2D,
   p: Projectile,
-  customImages: Record<string, HTMLImageElement | null>,
+  sprites: SpriteMap,
 ): void {
   const starScale = p.star >= 3 ? 1.26 : 1.0;
 
@@ -1253,7 +1197,7 @@ export function drawProjectileItem(
 
   // 3. 绘制对应的 3D 实体物品贴图
   const slotKey = PROJ_SLOT_MAP[p.kind];
-  const img = customImages[slotKey] || null;
+  const sprite = sprites[slotKey] || null;
   const apexBoost = 1 + Math.min(0.24, lift * 0.0045);
   const baseSize =
     p.kind === 'arrow'
@@ -1287,8 +1231,8 @@ export function drawProjectileItem(
     g.restore();
   }
 
-  if (img && img.complete && (img.naturalWidth || img.width) > 0) {
-    g.drawImage(img, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+  if (sprite) {
+    blitSprite(g, sprite, 0, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
     g.restore();
     return;
   }
@@ -1419,7 +1363,7 @@ export function drawCompanionPet(
   x: number,
   y: number,
   t: number,
-  customImg: HTMLImageElement | null = null,
+  sprite: Sprite | null = null,
   size = 30,
 ): void {
   const bob = Math.sin(t * 4) * 2.5;
@@ -1427,8 +1371,8 @@ export function drawCompanionPet(
   g.translate(x, y + bob);
   drawContactShadow(g, 0, size * 0.42 - bob * 0.4, size * 0.34, size * 0.11);
 
-  if (customImg && customImg.complete && (customImg.naturalWidth || customImg.width) > 0) {
-    g.drawImage(customImg, -size * 0.5, -size * 0.52, size, size);
+  if (sprite) {
+    blitSprite(g, sprite, 0, -size * 0.5, -size * 0.52, size, size);
     g.restore();
     return;
   }

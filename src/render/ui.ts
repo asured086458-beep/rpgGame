@@ -48,7 +48,11 @@ import {
   roundRectPath,
 } from './characters';
 import { describeGuide, drawGuide, guideBubbleRect, guideSkipRect } from './guide';
+import { drawFieldScene, drawTitleScene, drawWallScene } from './scene';
+import { drawShape, setShapeView } from './shapeCache';
+import { SpriteMap } from './sprites';
 import { drawTextBlock, fitFont, MIN_FONT_SIZE, setFont, wrapText } from './text';
+import { titleAnchors } from './titleArt';
 
 export interface UiActionTarget {
   rect: Rect;
@@ -67,6 +71,11 @@ const ENEMY_SPRITES: Record<EnemyUnit['archetype'], { slot: string; size: number
   elite: { slot: 'enemy_elite', size: 44 },
   boss: { slot: 'boss_final', size: 58 },
 };
+
+function getEnemySprite(e: Pick<EnemyUnit, 'archetype' | 'skin'>): { slot: string; size: number } {
+  const base = ENEMY_SPRITES[e.archetype];
+  return e.skin ? { slot: e.skin, size: base.size } : base;
+}
 
 let hudAtlas: HTMLCanvasElement | null = null;
 
@@ -96,17 +105,19 @@ function drawToyCard(
   radius = 10,
   shadowOffset = 3,
 ): void {
-  if (shadowOffset > 0) {
-    g.fillStyle = PALETTE.softShadow;
-    roundRectPath(g, r.x + 2, r.y + shadowOffset, r.w, r.h, radius);
-    g.fill();
-  }
-  g.fillStyle = fill;
-  g.strokeStyle = border;
-  g.lineWidth = 2;
-  roundRectPath(g, r.x, r.y, r.w, r.h, radius);
-  g.fill();
-  g.stroke();
+  drawShape(g, `card|${fill}|${border}|${radius}|${shadowOffset}`, r, (c, b) => {
+    if (shadowOffset > 0) {
+      c.fillStyle = PALETTE.softShadow;
+      roundRectPath(c, b.x + 2, b.y + shadowOffset, b.w, b.h, radius);
+      c.fill();
+    }
+    c.fillStyle = fill;
+    c.strokeStyle = border;
+    c.lineWidth = 2;
+    roundRectPath(c, b.x, b.y, b.w, b.h, radius);
+    c.fill();
+    c.stroke();
+  });
 }
 
 function drawToyButton(
@@ -132,21 +143,23 @@ function drawToyButton(
   const textCol = opts.disabled ? PALETTE.inkSoft : opts.textColor || PALETTE.creamSoft;
   const rad = opts.radius || 9;
 
-  g.fillStyle = PALETTE.softShadow;
-  roundRectPath(g, r.x + 1.5, r.y + 3, r.w, r.h, rad);
-  g.fill();
+  drawShape(g, `button|${fill}|${rad}`, r, (c, b) => {
+    c.fillStyle = PALETTE.softShadow;
+    roundRectPath(c, b.x + 1.5, b.y + 3, b.w, b.h, rad);
+    c.fill();
 
-  g.fillStyle = fill;
-  g.strokeStyle = PALETTE.ink;
-  g.lineWidth = 2;
-  roundRectPath(g, r.x, r.y, r.w, r.h, rad);
-  g.fill();
-  g.stroke();
+    c.fillStyle = fill;
+    c.strokeStyle = PALETTE.ink;
+    c.lineWidth = 2;
+    roundRectPath(c, b.x, b.y, b.w, b.h, rad);
+    c.fill();
+    c.stroke();
 
-  // 顶部亮边（左上打光质感）
-  g.fillStyle = 'rgba(255, 255, 255, 0.24)';
-  roundRectPath(g, r.x + 3, r.y + 2, r.w - 6, Math.max(4, r.h * 0.22), Math.max(3, rad - 3));
-  g.fill();
+    // 顶部亮边（左上打光质感）
+    c.fillStyle = 'rgba(255, 255, 255, 0.24)';
+    roundRectPath(c, b.x + 3, b.y + 2, b.w - 6, Math.max(4, b.h * 0.22), Math.max(3, rad - 3));
+    c.fill();
+  });
 
   g.fillStyle = textCol;
   g.textAlign = 'center';
@@ -237,12 +250,40 @@ function drawDamageNumber(g: CanvasRenderingContext2D, d: DamageNumber): void {
   g.restore();
 }
 
+/** Title picture without controls, shown for the moment until the first image is there. */
+export function renderLoadingScreen(
+  g: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  L: LayoutMetrics,
+  nowSec: number,
+): UiActionTarget[] {
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = PALETTE.creamDeep;
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.setTransform(L.dpr * L.scale, 0, 0, L.dpr * L.scale, L.dpr * L.ox, L.dpr * L.oy);
+  drawTitleScene(g, L);
+  const y = titleAnchors(L).panelTop + 60;
+  g.fillStyle = PALETTE.woodDark;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  setFont(g, 14, 'bold');
+  g.fillText('整军备战中', L.W * 0.5, y);
+  for (let i = 0; i < 3; i++) {
+    g.globalAlpha = 0.3 + 0.7 * Math.max(0, Math.sin(nowSec * 5 - i * 0.9));
+    g.beginPath();
+    g.arc(L.W * 0.5 + (i - 1) * 16, y + 24, 4, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+  return [];
+}
+
 export function renderFullGame(
   g: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
   state: RuntimeState,
   L: LayoutMetrics,
-  customImages: Record<string, HTMLImageElement | null>,
+  sprites: SpriteMap,
   nowSec: number,
 ): UiActionTarget[] {
   const hits: UiActionTarget[] = [];
@@ -263,14 +304,16 @@ export function renderFullGame(
     L.dpr * L.oy + shY,
   );
 
+  setShapeView(L.dpr * L.scale, L.dpr * L.ox, L.dpr * L.oy);
+
   // 主框底板
   g.fillStyle = PALETTE.cream;
   g.fillRect(0, 0, L.W, L.H);
 
   if (state.phase === 'title') {
-    renderTitleScreen(g, state, L, hits, customImages, nowSec);
+    renderTitleScreen(g, state, L, hits, sprites, nowSec);
   } else {
-    renderBattleScreen(g, state, L, hits, customImages, nowSec);
+    renderBattleScreen(g, state, L, hits, sprites, nowSec);
     if (state.phase === 'won' || state.phase === 'lost') {
       renderSettlementModal(g, state, L, hits);
     }
@@ -309,29 +352,11 @@ function renderTitleScreen(
   state: RuntimeState,
   L: LayoutMetrics,
   hits: UiActionTarget[],
-  customImages: Record<string, HTMLImageElement | null>,
+  sprites: SpriteMap,
   nowSec: number,
 ): void {
-  // 远山薄荷绿层叠场景
-  g.fillStyle = PALETTE.mintLight;
-  g.beginPath();
-  g.moveTo(0, 250);
-  g.quadraticCurveTo(95, 175, 195, 225);
-  g.quadraticCurveTo(295, 165, 390, 230);
-  g.lineTo(390, L.H);
-  g.lineTo(0, L.H);
-  g.closePath();
-  g.fill();
-
-  g.fillStyle = PALETTE.mint;
-  g.beginPath();
-  g.moveTo(0, 310);
-  g.quadraticCurveTo(130, 255, 255, 295);
-  g.quadraticCurveTo(330, 265, 390, 300);
-  g.lineTo(390, L.H);
-  g.lineTo(0, L.H);
-  g.closePath();
-  g.fill();
+  // Sky, mountains, gate tower and heading
+  drawTitleScene(g, L);
 
   // 左上功勋胶囊（严格位于 x <= 265，避开右上微信胶囊）
   const meritPill: Rect = { x: 14, y: L.capTop + 1, w: 132, h: 30 };
@@ -352,34 +377,13 @@ function renderTitleScreen(
     { payload: 'settings', fill: PALETTE.canvas, textColor: PALETTE.ink, fontSize: 12.5, radius: 15 },
   );
 
-  // 标题匾额（位于 hudTop 之下）
-  const titleY = L.hudTop + 12;
-  const plaque: Rect = { x: 32, y: titleY, w: L.W - 64, h: 74 };
-  drawToyCard(g, plaque, PALETTE.creamSoft, PALETTE.woodDark, 14, 4);
-  g.fillStyle = PALETTE.ink;
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  fitFont(g, '蜀 道 守 卫', 30, plaque.w - 24, 'bold');
-  g.fillText('蜀 道 守 卫', L.W * 0.5, titleY + 28);
-  g.fillStyle = PALETTE.wood;
-  fitFont(g, '英雄走位救场 · 机关合成 · 秘境刷宝觉醒', 11.5, plaque.w - 20, '600');
-  g.fillText('英雄走位救场 · 机关合成 · 秘境刷宝觉醒', L.W * 0.5, titleY + 55);
-
-  // 中央蜀道城楼微缩展台 + 当前出战英雄 A-Pose + 跟随神兽
-  const stageY = titleY + 188;
-  const stageCard: Rect = { x: 24, y: titleY + 88, w: L.W - 48, h: 176 };
-  drawToyCard(g, stageCard, PALETTE.creamSoft, PALETTE.wood, 14, 3);
-
-  // 展台薄荷草坪底座
-  g.fillStyle = PALETTE.mintLight;
-  roundRectPath(g, stageCard.x + 12, stageCard.y + 108, stageCard.w - 24, 54, 10);
-  g.fill();
-
+  // The chosen hero stands on the painted plinth, the pet next to it
+  const { heroY, heroSize, plinthY, panelTop } = titleAnchors(L);
   const curHeroId = state.trialHeroId || state.save.selectedHero;
   const curHeroDef = HEROES[curHeroId];
   g.save();
-  g.translate(L.W * 0.5, stageY);
-  drawCharacterSlot(g, curHeroDef.slotKey, 108, customImages[curHeroDef.slotKey] || null, {
+  g.translate(L.W * 0.5, heroY);
+  drawCharacterSlot(g, curHeroDef.slotKey, heroSize, sprites[curHeroDef.slotKey] || null, {
     stretch: 1 + Math.sin(nowSec * 2.6) * 0.014,
   });
   g.restore();
@@ -388,40 +392,29 @@ function renderTitleScreen(
   drawCompanionPet(
     g,
     state.save.selectedPet,
-    L.W * 0.5 + 66,
-    stageY + 2,
+    L.W * 0.5 + 84,
+    plinthY - 10,
     nowSec,
-    customImages[petSlotKey] || null,
+    sprites[petSlotKey] || null,
     46,
   );
 
-  // 英雄与神兽标签
+  // Name plate of hero and pet
+  const plate: Rect = { x: 36, y: panelTop - 36, w: L.W - 72, h: 40 };
+  drawToyCard(g, plate, PALETTE.creamSoft, PALETTE.wood, 12, 2);
   g.fillStyle = PALETTE.ink;
   g.textAlign = 'center';
   const trialTag = state.trialHeroId ? '（本局免费试用）' : '';
-  fitFont(
-    g,
-    `出战：${curHeroDef.name}${trialTag} · 灵兽：${PETS[state.save.selectedPet].name}`,
-    12.5,
-    stageCard.w - 20,
-    'bold',
-  );
-  g.fillText(
-    `出战：${curHeroDef.name}${trialTag} · 灵兽：${PETS[state.save.selectedPet].name}`,
-    L.W * 0.5,
-    stageCard.y + 22,
-  );
+  const nameLine = `出战：${curHeroDef.name}${trialTag} · 灵兽：${PETS[state.save.selectedPet].name}`;
+  fitFont(g, nameLine, 12.5, plate.w - 20, 'bold');
+  g.fillText(nameLine, L.W * 0.5, plate.y + 13);
   g.fillStyle = PALETTE.inkSoft;
-  fitFont(g, `${curHeroDef.roleTag} ｜ 大招【${curHeroDef.ultName}】`, 11, stageCard.w - 24, '600');
-  g.fillText(
-    `${curHeroDef.roleTag} ｜ 大招【${curHeroDef.ultName}】`,
-    L.W * 0.5,
-    stageCard.y + 152,
-  );
+  const roleLine = `${curHeroDef.roleTag} ｜ 大招【${curHeroDef.ultName}】`;
+  fitFont(g, roleLine, 11, plate.w - 20, '600');
+  g.fillText(roleLine, L.W * 0.5, plate.y + 29);
 
   // 难度分档选择区（难 1～难 5 + 无尽模式）
-  const diffBoxY = stageCard.y + stageCard.h + 12;
-  const diffCard: Rect = { x: 18, y: diffBoxY, w: L.W - 36, h: 126 };
+  const diffCard: Rect = { x: 18, y: panelTop + 12, w: L.W - 36, h: 126 };
   drawToyCard(g, diffCard, PALETTE.creamSoft, PALETTE.wood, 12, 3);
 
   g.fillStyle = PALETTE.ink;
@@ -526,7 +519,7 @@ function renderTitleScreen(
   });
 
   if (state.titleModal !== 'none') {
-    renderTitleModal(g, state, L, hits, customImages);
+    renderTitleModal(g, state, L, hits, sprites);
   }
 }
 
@@ -535,7 +528,7 @@ function renderTitleModal(
   state: RuntimeState,
   L: LayoutMetrics,
   hits: UiActionTarget[],
-  customImages: Record<string, HTMLImageElement | null>,
+  sprites: SpriteMap,
 ): void {
   // Only the window itself may react to touches while it is open
   hits.length = 0;
@@ -605,7 +598,7 @@ function renderTitleModal(
 
       g.save();
       g.translate(row.x + 42, row.y + 62);
-      drawCharacterSlot(g, def.slotKey, 68, customImages[def.slotKey] || null);
+      drawCharacterSlot(g, def.slotKey, 68, sprites[def.slotKey] || null);
       g.restore();
 
       g.fillStyle = PALETTE.ink;
@@ -684,7 +677,7 @@ function renderTitleModal(
       const row: Rect = { x: card.x + 10, y: card.y + 52 + idx * 148, w: card.w - 20, h: 136 };
       drawToyCard(g, row, selected ? PALETTE.goldSoft : PALETTE.creamSoft, PALETTE.wood, 10, 2);
 
-      drawCompanionPet(g, pid, row.x + 36, row.y + 56, 0, customImages[`pet_${pid}`] || null, 48);
+      drawCompanionPet(g, pid, row.x + 36, row.y + 56, 0, sprites[`pet_${pid}`] || null, 48);
 
       g.fillStyle = PALETTE.ink;
       g.textAlign = 'left';
@@ -936,7 +929,7 @@ function renderBattleScreen(
   state: RuntimeState,
   L: LayoutMetrics,
   hits: UiActionTarget[],
-  customImages: Record<string, HTMLImageElement | null>,
+  sprites: SpriteMap,
   nowSec: number,
 ): void {
   // 1. 左上角轻控栏（严格避让右上胶囊）
@@ -1044,58 +1037,30 @@ function renderBattleScreen(
   fitFont(g, PETS[state.petId].auraName, 10.5, 92, 'bold');
   g.fillText(PETS[state.petId].auraName, hudCard.x + hudCard.w - 10, hudCard.y + 37);
 
-  // 3. 三车道蜀道山谷战场底盘
-  const fieldRect: Rect = {
-    x: 6,
-    y: L.battleTop,
-    w: L.W - 12,
-    h: L.gateY - L.battleTop + 14,
-  };
-  g.fillStyle = PALETTE.mint;
-  roundRectPath(g, fieldRect.x, fieldRect.y, fieldRect.w, fieldRect.h, 12);
-  g.fill();
+  // 3. Valley, roads, spawn gates and tower plinths
+  drawFieldScene(g, L, state.wave);
 
-  // 三条石板驰道 + 出兵山门
   for (let lane = 0; lane < 3; lane++) {
     const cx = L.laneCenters[lane];
-    const roadX = cx - L.laneWidth * 0.5;
-    g.fillStyle = PALETTE.cream;
-    g.fillRect(roadX, L.battleTop + 8, L.laneWidth, L.gateY - L.battleTop - 10);
-
-    // 车道石砖横缝细节
-    g.strokeStyle = PALETTE.canvas;
-    g.lineWidth = 1;
-    for (let ry = L.battleTop + 34; ry < L.gateY - 12; ry += 36) {
-      g.beginPath();
-      g.moveTo(roadX + 5, ry);
-      g.lineTo(roadX + L.laneWidth - 5, ry);
-      g.stroke();
-    }
-
-    // 顶部魔军裂隙山门
-    g.fillStyle = PALETTE.woodDark;
-    roundRectPath(g, cx - 20, L.spawnY - 12, 40, 16, 6);
-    g.fill();
-    g.fillStyle = PALETTE.coral;
-    g.beginPath();
-    g.arc(cx, L.spawnY - 4, 4.5, 0, Math.PI * 2);
-    g.fill();
-
     // 城门前英雄驻防踏板（可点击直接换道！）
     const isHeroLane = !hero.inChallenge && hero.lane === lane;
     const padRect: Rect = { x: cx - 23, y: L.heroY - 18, w: 46, h: 34 };
-    g.fillStyle = isHeroLane ? PALETTE.goldSoft : 'rgba(217, 199, 167, 0.55)';
-    g.strokeStyle = isHeroLane ? PALETTE.coral : PALETTE.woodLight;
-    g.lineWidth = isHeroLane ? 2 : 1.2;
-    roundRectPath(g, padRect.x, padRect.y, padRect.w, padRect.h, 8);
-    g.fill();
-    g.stroke();
-    if (!isHeroLane && !hero.inChallenge) {
-      g.fillStyle = PALETTE.inkSoft;
-      g.textAlign = 'center';
-      fitFont(g, '换防', 11.5, 38, 'bold');
-      g.fillText('换防', cx, L.heroY + 1);
-    }
+    const label = isHeroLane || hero.inChallenge ? '' : '换防';
+    drawShape(g, `pad|${isHeroLane}|${label}`, padRect, (c, b) => {
+      c.fillStyle = isHeroLane ? PALETTE.goldSoft : 'rgba(240, 228, 204, 0.75)';
+      c.strokeStyle = isHeroLane ? PALETTE.coral : PALETTE.woodLight;
+      c.lineWidth = isHeroLane ? 2 : 1.2;
+      roundRectPath(c, b.x, b.y, b.w, b.h, 8);
+      c.fill();
+      c.stroke();
+      if (label) {
+        c.fillStyle = PALETTE.inkSoft;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        fitFont(c, label, 11.5, 38, 'bold');
+        c.fillText(label, b.x + b.w * 0.5, b.y + 19);
+      }
+    });
     hits.push({ rect: padRect, action: 'switch_lane', payload: String(lane) });
   }
 
@@ -1115,19 +1080,17 @@ function renderBattleScreen(
       inst.star === draggingTower.star &&
       inst.star < 5;
 
-    g.fillStyle = canMergeHere
-      ? PALETTE.goldSoft
-      : slot.coveredLanes.length === 2
-        ? PALETTE.creamSoft
-        : PALETTE.canvas;
-    g.strokeStyle = canMergeHere ? PALETTE.coral : PALETTE.wood;
-    g.lineWidth = canMergeHere ? 2.6 : 1.6;
-    roundRectPath(g, slot.x, slot.y, slot.w, slot.h, 8);
-    g.fill();
-    g.stroke();
+    if (canMergeHere) {
+      g.fillStyle = PALETTE.goldSoft;
+      g.strokeStyle = PALETTE.coral;
+      g.lineWidth = 2.6;
+      roundRectPath(g, slot.x, slot.y, slot.w, slot.h, 8);
+      g.fill();
+      g.stroke();
+    }
 
     if (!inst) {
-      g.fillStyle = PALETTE.woodLight;
+      g.fillStyle = slot.coveredLanes.length === 2 ? PALETTE.wood : PALETTE.slateDark;
       g.textAlign = 'center';
       fitFont(g, slot.coveredLanes.length === 2 ? '双道位' : '单道位', 9.5, slot.w - 6, '600');
       g.fillText(slot.coveredLanes.length === 2 ? '双道位' : '单道位', slot.cx, slot.cy + 1);
@@ -1140,7 +1103,7 @@ function renderBattleScreen(
     const tDef = TOWERS[inst.id];
     g.save();
     g.translate(slot.cx, slot.cy - 2);
-    drawCharacterSlot(g, tDef.slotKey, 46, customImages[tDef.slotKey] || null, {
+    drawCharacterSlot(g, tDef.slotKey, 46, sprites[tDef.slotKey] || null, {
       star: inst.star,
       recoil: inst.recoil,
     });
@@ -1159,15 +1122,21 @@ function renderBattleScreen(
     }
 
     // 星级徽章与短名
-    g.fillStyle = inst.star >= 3 ? PALETTE.coral : PALETTE.woodDark;
-    roundRectPath(g, slot.x + 4, slot.y + slot.h - 15, slot.w - 8, 13, 4);
-    g.fill();
-    g.fillStyle = inst.star >= 3 ? PALETTE.gold : PALETTE.creamSoft;
-    g.textAlign = 'center';
-    fitFont(g, `${'★'.repeat(inst.star)}`, 9, slot.w - 10, 'bold', 7);
-    g.fillText(`${'★'.repeat(inst.star)}`, slot.cx, slot.y + slot.h - 8);
+    const badge: Rect = { x: slot.x + 4, y: slot.y + slot.h - 15, w: slot.w - 8, h: 13 };
+    drawShape(g, `stars|${inst.star}`, badge, (c, b) => {
+      c.fillStyle = inst.star >= 3 ? PALETTE.coral : PALETTE.woodDark;
+      roundRectPath(c, b.x, b.y, b.w, b.h, 4);
+      c.fill();
+      c.fillStyle = inst.star >= 3 ? PALETTE.gold : PALETTE.creamSoft;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      const stars = '★'.repeat(inst.star);
+      fitFont(c, stars, 9, b.w - 2, 'bold', 7);
+      c.fillText(stars, b.x + b.w * 0.5, b.y + 7);
+    });
 
     if (canMergeHere) {
+      g.textAlign = 'center';
       g.fillStyle = PALETTE.coral;
       fitFont(g, '合升星!', 10, slot.w - 4, 'bold');
       g.fillText('合升星!', slot.cx, slot.y + 9);
@@ -1191,7 +1160,7 @@ function renderBattleScreen(
       s.y,
       s.elite,
       s.hp / Math.max(1, s.maxHp),
-      customImages[soldierKey] || null,
+      sprites[soldierKey] || null,
       s.walkPhase,
       s.isMoving,
       s.attackAnimTimer,
@@ -1201,20 +1170,20 @@ function renderBattleScreen(
 
   // 6. 三路敌军与词缀角标（按兵种播放专属 2×2 四拍行走循环与攻击帧）
   for (const c of state.corpses) {
-    const { slot, size } = ENEMY_SPRITES[c.archetype];
+    const { slot, size } = getEnemySprite(c);
     g.save();
     g.translate(c.x, c.y);
-    drawDeathDissolve(g, customImages[slot] || null, size, c.age / c.life);
+    drawDeathDissolve(g, sprites[slot] || null, size, c.age / c.life);
     g.restore();
   }
   for (const e of state.enemies) {
-    const { slot: slotKey, size: sz } = ENEMY_SPRITES[e.archetype];
+    const { slot: slotKey, size: sz } = getEnemySprite(e);
     const pose = resolveUnitAnimPose(e.walkPhase, e.isMoving, e.attackAnimTimer, 1);
     const flyBob = e.isFlying ? Math.sin(e.wobble * 1.3) * 2.2 : 0;
 
     g.save();
     g.translate(e.x, e.y + pose.offsetY + flyBob);
-    drawCharacterSlot(g, slotKey, sz, customImages[slotKey] || null, {
+    drawCharacterSlot(g, slotKey, sz, sprites[slotKey] || null, {
       hurtFlash: e.hurtFlash,
       archetype: e.archetype,
       frameIndex: pose.frameIndex,
@@ -1253,13 +1222,16 @@ function renderBattleScreen(
     // 首个词缀简标
     if (e.affixes.length > 0) {
       const af = AFFIXES[e.affixes[0]];
-      g.fillStyle = af.color;
-      roundRectPath(g, -14, by - 17, 28, 14, 4);
-      g.fill();
-      g.fillStyle = PALETTE.creamSoft;
-      g.textAlign = 'center';
-      fitFont(g, af.shortTag, 11.5, 26, 'bold');
-      g.fillText(af.shortTag, 0, by - 9.6);
+      drawShape(g, `affix|${af.id}`, { x: -14, y: by - 17, w: 28, h: 14 }, (c, b) => {
+        c.fillStyle = af.color;
+        roundRectPath(c, b.x, b.y, b.w, b.h, 4);
+        c.fill();
+        c.fillStyle = PALETTE.creamSoft;
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        fitFont(c, af.shortTag, 11.5, 26, 'bold');
+        c.fillText(af.shortTag, b.x + b.w * 0.5, b.y + 7.4);
+      });
     }
     g.restore();
   }
@@ -1291,7 +1263,7 @@ function renderBattleScreen(
       g.restore();
 
       const activeHeroSlot =
-        hero.promotion && customImages[`promo_${hero.promotion}`]
+        hero.promotion && sprites[`promo_${hero.promotion}`]
           ? `promo_${hero.promotion}`
           : heroDef.slotKey;
       const heroPose = resolveHeroAnimPose(hero, nowSec);
@@ -1299,7 +1271,7 @@ function renderBattleScreen(
       g.translate(hero.x, hero.y);
       g.save();
       g.translate(0, heroPose.offsetY);
-      drawCharacterSlot(g, activeHeroSlot, 54, customImages[activeHeroSlot] || null, {
+      drawCharacterSlot(g, activeHeroSlot, 54, sprites[activeHeroSlot] || null, {
         promotion: hero.promotion,
         hurtFlash: hero.hurtFlash,
         frameIndex: heroPose.frameIndex,
@@ -1329,7 +1301,7 @@ function renderBattleScreen(
         hero.x + 26,
         hero.y - 6,
         nowSec,
-        customImages[petKey] || null,
+        sprites[petKey] || null,
         28,
       );
     }
@@ -1344,12 +1316,7 @@ function renderBattleScreen(
   }
 
   // 8. 蜀道雄关城墙横梁
-  const wallRect: Rect = { x: 8, y: L.gateY, w: L.W - 16, h: 18 };
-  drawToyCard(g, wallRect, PALETTE.canvas, PALETTE.woodDark, 5, 2);
-  for (let mx = 18; mx < L.W - 24; mx += 26) {
-    g.fillStyle = PALETTE.wood;
-    g.fillRect(mx, L.gateY - 4, 14, 6);
-  }
+  drawWallScene(g, L, state.wave);
 
   // 9. 专属 3D 实体物品弹道、命中爆散/刀气特效、闪电链与粒子
   for (const eff of state.effects) {
@@ -1358,7 +1325,7 @@ function renderBattleScreen(
     }
   }
   for (const p of state.projectiles) {
-    drawProjectileItem(g, p, customImages);
+    drawProjectileItem(g, p, sprites);
   }
   for (const arc of state.arcs) {
     if (arc.points.length < 2) continue;
@@ -1397,7 +1364,7 @@ function renderBattleScreen(
   }
 
   // 10. 城内左舱：【挑战门 / 试炼秘境】
-  renderChallengeCabin(g, state, L, hits, customImages, nowSec);
+  renderChallengeCabin(g, state, L, hits, sprites, nowSec);
 
   // 11. 城内右舱：【兵符锻造坊（自动红点一键合成）】
   renderForgeCabin(g, state, L, hits);
@@ -1460,7 +1427,7 @@ function renderBattleScreen(
     g.save();
     g.translate(state.drag.x, state.drag.y);
     drawContactShadow(g, 0, 24, 18, 6);
-    drawCharacterSlot(g, tDef.slotKey, 52, customImages[tDef.slotKey] || null, {
+    drawCharacterSlot(g, tDef.slotKey, 52, sprites[tDef.slotKey] || null, {
       star: draggingTower.star,
     });
     g.restore();
@@ -1497,7 +1464,7 @@ function renderBattleScreen(
 
   // 13. 局内模态弹窗（升级三选一 / 10级流派觉醒二选一 / 配方图鉴 / 词缀情报 / 暂停 / 城门复活）
   if (state.battleModal !== 'none') {
-    renderBattleModal(g, state, L, hits, customImages);
+    renderBattleModal(g, state, L, hits, sprites);
   }
 }
 
@@ -1506,7 +1473,7 @@ function renderChallengeCabin(
   state: RuntimeState,
   L: LayoutMetrics,
   hits: UiActionTarget[],
-  customImages: Record<string, HTMLImageElement | null>,
+  sprites: SpriteMap,
   nowSec: number,
 ): void {
   const box = L.challengeBox;
@@ -1544,7 +1511,7 @@ function renderChallengeCabin(
     // 左右对决微缩小人
     const heroDef = HEROES[state.hero.id];
     const duelHeroSlot =
-      state.hero.promotion && customImages[`promo_${state.hero.promotion}`]
+      state.hero.promotion && sprites[`promo_${state.hero.promotion}`]
         ? `promo_${state.hero.promotion}`
         : heroDef.slotKey;
     const TRIAL_BOSS_SLOTS = ['boss_trial', 'boss_qiongqi', 'boss_taotie', 'boss_hundun'];
@@ -1555,7 +1522,7 @@ function renderChallengeCabin(
     const duelPose = resolveHeroAnimPose(state.hero, nowSec);
     g.save();
     g.translate(box.x + 48 - duelPose.offsetY * 1.6, box.y + 44);
-    drawCharacterSlot(g, duelHeroSlot, 32, customImages[duelHeroSlot] || null, {
+    drawCharacterSlot(g, duelHeroSlot, 32, sprites[duelHeroSlot] || null, {
       promotion: state.hero.promotion,
       frameIndex: duelPose.frameIndex,
       stretch: duelPose.stretch,
@@ -1564,7 +1531,7 @@ function renderChallengeCabin(
 
     g.save();
     g.translate(box.x + box.w - 48, box.y + 44);
-    drawCharacterSlot(g, trialBossSlot, 34, customImages[trialBossSlot] || null, {
+    drawCharacterSlot(g, trialBossSlot, 34, sprites[trialBossSlot] || null, {
       hurtFlash: ch.bossHurtFlash,
     });
     g.restore();
@@ -1699,7 +1666,7 @@ function renderBattleModal(
   state: RuntimeState,
   L: LayoutMetrics,
   hits: UiActionTarget[],
-  customImages: Record<string, HTMLImageElement | null>,
+  sprites: SpriteMap,
 ): void {
   // Only the window itself may react to touches while it is open
   hits.length = 0;
@@ -1731,7 +1698,7 @@ function renderBattleModal(
         g,
         promoSlot,
         56,
-        customImages[promoSlot] || customImages[HEROES[state.hero.id].slotKey] || null,
+        sprites[promoSlot] || sprites[HEROES[state.hero.id].slotKey] || null,
         { promotion: p.id },
       );
       g.restore();

@@ -1,9 +1,115 @@
-/** Derived sprites that are baked once on the device instead of being shipped as extra images. */
+/**
+ * Sprites are frames inside shared images. The packer cuts off their transparent margins, so
+ * every frame knows where it belongs inside its original square cell; drawing code only deals
+ * with the cell. Some sprites are baked here on the device instead of being shipped as images.
+ */
 export type SpriteSource = HTMLImageElement | HTMLCanvasElement;
 
-export function spriteSize(img: SpriteSource): { w: number; h: number } {
-  const natural = img as HTMLImageElement;
-  return { w: natural.naturalWidth || img.width || 0, h: natural.naturalHeight || img.height || 0 };
+export interface SpriteFrame {
+  /** Place in the source image. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Offset of the visible part inside the cell. */
+  ox: number;
+  oy: number;
+}
+
+export interface Sprite {
+  source: SpriteSource;
+  cellW: number;
+  cellH: number;
+  /** One frame, or four: 0-2 walking, 3 attack. */
+  frames: SpriteFrame[];
+}
+
+export type SpriteMap = Record<string, Sprite | null>;
+
+/** Entry of scripts/build-atlases.mjs: [x, y, w, h, ox, oy] per frame. */
+export interface AtlasEntry {
+  cell: number;
+  frames: number[][];
+}
+
+/** Units whose image holds four frames in a 2x2 grid. */
+const SHEET_2X2_SLOTS = new Set<string>([
+  'soldier_guard',
+  'soldier_elite',
+  'enemy_grunt',
+  'enemy_runner',
+  'enemy_brute',
+  'enemy_flyer',
+  'enemy_shaman',
+  'enemy_elite',
+  'enemy_vanguard',
+  'enemy_twin',
+  'boss_final',
+]);
+
+export function spriteFromAtlas(source: SpriteSource, entry: AtlasEntry): Sprite {
+  return {
+    source,
+    cellW: entry.cell,
+    cellH: entry.cell,
+    frames: entry.frames.map(([x, y, w, h, ox, oy]) => ({ x, y, w, h, ox, oy })),
+  };
+}
+
+/** Sprite from an image of its own, as used for replaced skins. */
+export function spriteFromImage(slotKey: string, source: SpriteSource): Sprite | null {
+  const natural = source as HTMLImageElement;
+  const w = natural.naturalWidth || source.width || 0;
+  const h = natural.naturalHeight || source.height || 0;
+  if (w <= 0 || h <= 0) return null;
+  const grid = SHEET_2X2_SLOTS.has(slotKey) && w >= 260 && h >= 260 ? 2 : 1;
+  const cellW = Math.floor(w / grid);
+  const cellH = Math.floor(h / grid);
+  const frames: SpriteFrame[] = [];
+  for (let i = 0; i < grid * grid; i++) {
+    frames.push({ x: (i % grid) * cellW, y: Math.floor(i / grid) * cellH, w: cellW, h: cellH, ox: 0, oy: 0 });
+  }
+  return { source, cellW, cellH, frames };
+}
+
+export interface BlitOptions {
+  /** Draws the outline of the sprite filled with white. */
+  white?: boolean;
+  /** Draws only the rows between these fractions of the cell height. */
+  rows?: [number, number];
+}
+
+/** Draws one frame so that its whole cell fills the given box. */
+export function blitSprite(
+  g: CanvasRenderingContext2D,
+  sprite: Sprite,
+  frameIndex: number,
+  left: number,
+  top: number,
+  w: number,
+  h: number,
+  opts: BlitOptions = {},
+): void {
+  const f = sprite.frames[frameIndex] || sprite.frames[0];
+  const white = opts.white ? getWhiteFrame(sprite, f) : null;
+  if (opts.white && !white) return;
+  const [from, to] = opts.rows || [0, 1];
+  const y0 = Math.max(f.oy, from * sprite.cellH);
+  const y1 = Math.min(f.oy + f.h, to * sprite.cellH);
+  if (y1 <= y0) return;
+  const kx = w / sprite.cellW;
+  const ky = h / sprite.cellH;
+  g.drawImage(
+    white || sprite.source,
+    white ? 0 : f.x,
+    (white ? 0 : f.y) + y0 - f.oy,
+    f.w,
+    y1 - y0,
+    left + f.ox * kx,
+    top + y0 * ky,
+    f.w * kx,
+    (y1 - y0) * ky,
+  );
 }
 
 function createCanvas(w: number, h: number): CanvasRenderingContext2D | null {
@@ -14,22 +120,21 @@ function createCanvas(w: number, h: number): CanvasRenderingContext2D | null {
   return canvas.getContext('2d');
 }
 
-const silhouettes = new Map<SpriteSource, HTMLCanvasElement | null>();
+const silhouettes = new Map<SpriteFrame, HTMLCanvasElement | null>();
 
-/** The same sprite filled with white; drawn over a unit it flashes the exact outline. */
-export function getWhiteSilhouette(img: SpriteSource): HTMLCanvasElement | null {
-  const cached = silhouettes.get(img);
+/** The same frame filled with white; drawn over a unit it flashes the exact outline. */
+function getWhiteFrame(sprite: Sprite, f: SpriteFrame): HTMLCanvasElement | null {
+  const cached = silhouettes.get(f);
   if (cached !== undefined) return cached;
-  const { w, h } = spriteSize(img);
-  const g = createCanvas(w, h);
+  const g = createCanvas(f.w, f.h);
   if (g) {
-    g.drawImage(img, 0, 0, w, h);
+    g.drawImage(sprite.source, f.x, f.y, f.w, f.h, 0, 0, f.w, f.h);
     g.globalCompositeOperation = 'source-in';
     g.fillStyle = '#FFFFFF';
-    g.fillRect(0, 0, w, h);
+    g.fillRect(0, 0, f.w, f.h);
   }
   const result = g ? g.canvas : null;
-  silhouettes.set(img, result);
+  silhouettes.set(f, result);
   return result;
 }
 
@@ -79,25 +184,23 @@ const HIP_Y = 0.85;
 const SHOULDER_Y = 0.42;
 const TORSO_HALF = 0.15;
 
+/** img is one full cell of size x size pixels. */
 function bakeHeroPose(img: SpriteSource, rig: HeroRig, pose: HeroPose, size: number): HTMLCanvasElement | null {
   const arms = createCanvas(size, size);
   const g = createCanvas(size, size);
   if (!arms || !g) return null;
   const px = (v: number) => Math.round(v * size);
-  const { w, h } = spriteSize(img);
-  const kx = w / size;
-  const ky = h / size;
 
   // 1. Lift the arms: every column outside the torso moves a little more than its neighbour, so
   //    no cut line appears. Heads and halos above the shoulders stay in place.
   const shoulder = px(SHOULDER_Y);
   const torsoL = px(rig.center - TORSO_HALF);
   const torsoR = px(rig.center + TORSO_HALF);
-  arms.drawImage(img, 0, 0, w, shoulder * ky, 0, 0, size, shoulder);
+  arms.drawImage(img, 0, 0, size, shoulder, 0, 0, size, shoulder);
   for (let x = 0; x < size; x++) {
     const reach = x < torsoL ? (torsoL - x) / torsoL : x > torsoR ? (x - torsoR) / (size - torsoR) : 0;
     const lift = Math.sqrt(reach) * (x < torsoL ? pose.leftArm : pose.rightArm) * size;
-    arms.drawImage(img, x * kx, shoulder * ky, kx, h - shoulder * ky, x, shoulder - lift, 1, size - shoulder);
+    arms.drawImage(img, x, shoulder, 1, size - shoulder, x, shoulder - lift, 1, size - shoulder);
   }
 
   // 2. Legs go behind the body and reach under it exactly as far as it is lifted; more would
@@ -107,10 +210,10 @@ function bakeHeroPose(img: SpriteSource, rig: HeroRig, pose: HeroPose, size: num
   const drawLeg = (from: number, to: number, [dx, dy]: [number, number]) => {
     g.drawImage(
       img,
-      px(from) * kx,
-      legTop * ky,
-      (px(to) - px(from)) * kx,
-      h - legTop * ky,
+      px(from),
+      legTop,
+      px(to) - px(from),
+      size - legTop,
       px(from) + px(dx),
       legTop + px(dy),
       px(to) - px(from),
@@ -134,22 +237,39 @@ function bakeHeroPose(img: SpriteSource, rig: HeroRig, pose: HeroPose, size: num
   return g.canvas;
 }
 
-const heroSheets = new Map<SpriteSource, HTMLCanvasElement | null>();
+const heroSheets = new Map<Sprite, Sprite | null>();
 
-/** 2x2 action sheet of a hero (same layout as the enemy sheets), made from the still image. */
-export function getHeroSheet(slotKey: string, img: SpriteSource): HTMLCanvasElement | null {
-  const cached = heroSheets.get(img);
+/** Four action frames of a hero (same order as the enemy sheets), made from the still image. */
+export function getHeroSheet(slotKey: string, sprite: Sprite): Sprite | null {
+  const cached = heroSheets.get(sprite);
   if (cached !== undefined) return cached;
   const rig = HERO_RIGS[slotKey];
-  const size = spriteSize(img).w;
-  const sheet = rig && size > 0 ? createCanvas(size * 2, size * 2) : null;
-  if (sheet) {
+  const size = sprite.cellW;
+  const still = rig ? createCanvas(size, size) : null;
+  const sheet = rig ? createCanvas(size * 2, size * 2) : null;
+  if (still && sheet) {
+    blitSprite(still, sprite, 0, 0, 0, size, size);
     HERO_POSES.forEach((pose, i) => {
-      const cell = bakeHeroPose(img, rig, pose, size);
+      const cell = bakeHeroPose(still.canvas, rig, pose, size);
       if (cell) sheet.drawImage(cell, (i % 2) * size, Math.floor(i / 2) * size);
     });
   }
-  const result = sheet ? sheet.canvas : null;
-  heroSheets.set(img, result);
+  const result: Sprite | null =
+    still && sheet
+      ? {
+          source: sheet.canvas,
+          cellW: size,
+          cellH: size,
+          frames: HERO_POSES.map((_, i) => ({
+            x: (i % 2) * size,
+            y: Math.floor(i / 2) * size,
+            w: size,
+            h: size,
+            ox: 0,
+            oy: 0,
+          })),
+        }
+      : null;
+  heroSheets.set(sprite, result);
   return result;
 }

@@ -40,6 +40,8 @@ const SLOTS = [
   { key: 'enemy_flyer', cellSize: 160, sheet2x2: true, centerY: true, srcName: 'enemy_flyer_sheet.png' },
   { key: 'enemy_shaman', cellSize: 160, sheet2x2: true, srcName: 'enemy_shaman_sheet.png' },
   { key: 'enemy_elite', cellSize: 192, sheet2x2: true, srcName: 'enemy_elite_sheet.png' },
+  { key: 'enemy_vanguard', cellSize: 192, sheet2x2: true, srcName: 'enemy_vanguard_sheet.png' },
+  { key: 'enemy_twin', cellSize: 192, sheet2x2: true, srcName: 'enemy_twin_sheet.png' },
   { key: 'boss_final', cellSize: 208, sheet2x2: true, srcName: 'boss_final_sheet.png' },
 
   // ===== 7 种防御塔与英雄专属实体投射物贴图 =====

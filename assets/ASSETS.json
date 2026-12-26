@@ -352,6 +352,22 @@
         "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
       }
     },
+    "enemy_vanguard": {
+      "slot": "enemy_vanguard",
+      "file": "assets/enemy_vanguard.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T03:40:00.000Z",
+      "license": "Derived from assets-master/enemy_elite_sheet.png by scripts/make-elite-variants.mjs (new colors, painted flags); its terms follow that image.",
+      "sha256": "8b5aa70719a9c4f69ce461d618f2297d2954b0e612986e5e9e24a76856f74ce1"
+    },
+    "enemy_twin": {
+      "slot": "enemy_twin",
+      "file": "assets/enemy_twin.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T03:40:00.000Z",
+      "license": "Derived from assets-master/enemy_elite_sheet.png by scripts/make-elite-variants.mjs (new colors, painted flags and flames); its terms follow that image.",
+      "sha256": "ca3744576688430d07155c75b97199fb446f50944cafb6dc0a2c0fb333c689a0"
+    },
     "boss_qiongqi": {
       "slot": "boss_qiongqi",
       "file": "assets/boss_qiongqi.png",

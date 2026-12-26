@@ -1,0 +1,245 @@
+import { describe, expect, it } from 'vitest';
+import atlasFile from '../assets/atlas/atlases.json';
+import game from '../game.json';
+import { buildWaveDef } from '../src/config/waves';
+import { beginWaveCombat, createRuntimeState, DEFAULT_RULES, startNewMatch } from '../src/core/engine';
+import { getFieldThemeIndex } from '../src/render/battlefield';
+import { loadSprites } from '../src/render/spriteLoader';
+import { AtlasEntry, blitSprite, Sprite, SpriteMap, spriteFromAtlas, spriteFromImage, SpriteSource } from '../src/render/sprites';
+import { fitFont, wrapText } from '../src/render/text';
+import { titleAnchors } from '../src/render/titleArt';
+import { createLayout } from './support/referencePlayer';
+
+const SCREENS = [
+  [320, 568],
+  [375, 667],
+  [390, 844],
+  [430, 932],
+];
+
+/** Records the arguments of drawImage. */
+function createRecorder() {
+  const calls: number[][] = [];
+  const g = {
+    drawImage: (_img: unknown, ...args: number[]) => calls.push(args),
+  } as unknown as CanvasRenderingContext2D;
+  return { g, calls };
+}
+
+const image = (w: number, h: number) => ({ naturalWidth: w, naturalHeight: h }) as unknown as SpriteSource;
+
+describe('图集', () => {
+  const atlases = atlasFile.atlases as unknown as Array<{ name: string; sprites: Record<string, AtlasEntry> }>;
+  const entries: Record<string, AtlasEntry> = {};
+  for (const atlas of atlases) Object.assign(entries, atlas.sprites);
+
+  it('包含全部贴图，每一帧都落在自己的格子里', () => {
+    for (const slot of Object.keys(game.slots)) {
+      const entry = entries[slot];
+      expect(entry !== undefined, slot).toBe(true);
+      expect([1, 4], slot).toContain(entry.frames.length);
+      for (const [x, y, w, h, ox, oy] of entry.frames) {
+        expect(Math.min(x, y, ox, oy), slot).toBeGreaterThanOrEqual(0);
+        expect(Math.min(w, h), slot).toBeGreaterThan(0);
+        expect(Math.max(ox + w, oy + h), slot).toBeLessThanOrEqual(entry.cell);
+      }
+    }
+  });
+
+  it('同一张图集里的帧互不重叠', () => {
+    for (const atlas of atlases) {
+      const frames = Object.values(atlas.sprites).reduce<number[][]>((all, s) => all.concat(s.frames), []);
+      frames.forEach(([x, y, w, h], i) => {
+        for (const [x2, y2, w2, h2] of frames.slice(i + 1)) {
+          expect(x < x2 + w2 && x2 < x + w && y < y2 + h2 && y2 < y + h, atlas.name).toBe(false);
+        }
+      });
+    }
+  });
+
+  it('标题画面用到的英雄和灵兽都在第一张图集', () => {
+    const first = Object.keys(atlases[0].sprites);
+    for (const slot of Object.keys(game.slots).filter((s) => /^(hero|pet)_/.test(s))) expect(first).toContain(slot);
+  });
+
+  it('裁掉透明边后，画面位置与整格绘制一致', () => {
+    const sprite = spriteFromAtlas(image(500, 500), { cell: 100, frames: [[10, 20, 50, 60, 25, 40]] });
+    const { g, calls } = createRecorder();
+    blitSprite(g, sprite, 0, -20, -10, 40, 40);
+    expect(calls).toEqual([[10, 20, 50, 60, -10, 6, 20, 24]]);
+
+    // Rows above the visible part draw nothing, the others only their own share
+    blitSprite(g, sprite, 0, 0, 0, 100, 100, { rows: [0, 0.25] });
+    expect(calls).toHaveLength(1);
+    blitSprite(g, sprite, 0, 0, 0, 100, 100, { rows: [0.25, 0.5] });
+    expect(calls[1]).toEqual([10, 20, 50, 10, 25, 40, 50, 10]);
+  });
+
+  it('单独提供的图片按 2×2 或整张切分', () => {
+    const frameCount = (slot: string, size: number) =>
+      (spriteFromImage(slot, image(size, size)) as Sprite).frames.length;
+    expect(frameCount('enemy_twin', 384)).toBe(4);
+    expect(frameCount('enemy_twin', 192)).toBe(1);
+    expect(frameCount('hero_mage', 448)).toBe(1);
+    expect(spriteFromImage('hero_mage', image(0, 0))).toBeNull();
+  });
+});
+
+describe('加载', () => {
+  interface FakeImage {
+    src: string;
+    onload: () => void;
+    onerror: () => void;
+    naturalWidth: number;
+    naturalHeight: number;
+  }
+
+  function start(config: Parameters<typeof loadSprites>[0], slots: string[]) {
+    const images: FakeImage[] = [];
+    const host = globalThis as unknown as { Image: unknown };
+    const original = host.Image;
+    host.Image = function FakeImageCtor(this: FakeImage) {
+      this.naturalWidth = 100;
+      this.naturalHeight = 100;
+      images.push(this);
+    };
+    const sprites: SpriteMap = {};
+    let finished = 0;
+    const loader = loadSprites(config, slots, sprites, () => finished++);
+    return {
+      images,
+      sprites,
+      loader,
+      finished: () => finished,
+      stop: () => {
+        host.Image = original;
+      },
+    };
+  }
+
+  const atlas = (url: string, slot: string) => ({
+    url,
+    sprites: { [slot]: { cell: 100, frames: [[0, 0, 100, 100, 0, 0]] } },
+  });
+
+  it('第一张图到达即可进入，其余逐张加载', () => {
+    const t = start({ atlases: [atlas('a', 'hero_mage'), atlas('b', 'enemy_grunt')] }, ['hero_mage', 'enemy_grunt']);
+    try {
+      expect(t.loader.isReady()).toBe(false);
+      expect(t.images.map((i) => i.src)).toEqual(['a']);
+      t.images[0].onload();
+      expect(t.loader.isReady()).toBe(true);
+      expect(t.sprites.hero_mage !== null && t.sprites.enemy_grunt === null).toBe(true);
+      expect(t.images.map((i) => i.src)).toEqual(['a', 'b']);
+      t.images[1].onload();
+      expect(t.sprites.enemy_grunt !== null).toBe(true);
+      expect(t.finished()).toBe(1);
+    } finally {
+      t.stop();
+    }
+  });
+
+  it('图片损坏时不会卡住', () => {
+    const t = start({ atlases: [atlas('a', 'hero_mage'), atlas('b', 'enemy_grunt')] }, ['hero_mage', 'enemy_grunt']);
+    try {
+      t.images[0].onerror();
+      expect(t.loader.isReady()).toBe(true);
+      expect(t.sprites.hero_mage).toBeNull();
+      t.images[1].onload();
+      expect(t.finished()).toBe(1);
+    } finally {
+      t.stop();
+    }
+  });
+
+  it('替换过的单张贴图优先于图集', () => {
+    const t = start({ atlases: [atlas('a', 'hero_mage')], assets: { hero_mage: 'new.png' } }, ['hero_mage']);
+    try {
+      t.images[0].onload();
+      expect(t.sprites.hero_mage).toBeNull();
+      t.images[1].onload();
+      expect((t.sprites.hero_mage as Sprite).source === (t.images[1] as unknown)).toBe(true);
+    } finally {
+      t.stop();
+    }
+  });
+});
+
+describe('场景与精英', () => {
+  it('战场每 5 波换一次，无尽模式循环', () => {
+    expect([1, 5, 6, 10, 11, 15, 16, 31].map(getFieldThemeIndex)).toEqual([0, 0, 1, 1, 2, 2, 0, 0]);
+  });
+
+  it('第 5 波和第 10 波的精英有独立形象，并带到战场上', () => {
+    const skins = (wave: number) =>
+      buildWaveDef(wave, 1)
+        .groups.filter((g) => g.archetype === 'elite')
+        .map((g) => g.skin);
+    expect(skins(5)).toEqual(['enemy_vanguard']);
+    expect(skins(10)).toEqual(['enemy_twin']);
+    for (const skin of [...skins(5), ...skins(10)]) expect(Object.keys(game.slots)).toContain(skin as string);
+
+    const L = createLayout();
+    const state = createRuntimeState({ ...DEFAULT_RULES }, L);
+    startNewMatch(state, L, undefined, 1);
+    state.wave = 10;
+    beginWaveCombat(state, false, L);
+    expect(state.spawnQueue.filter((q) => q.skin === 'enemy_twin')).toHaveLength(2);
+  });
+
+  it('标题画面和下方按钮在各种屏幕上都放得下', () => {
+    for (const [w, h] of SCREENS) {
+      const L = createLayout(w, h);
+      const a = titleAnchors(L);
+      const name = `${w}×${h}`;
+      // The hero stays below the heading and above the name plate
+      expect(a.heroY - a.heroSize * 0.52, name).toBeGreaterThan(a.titleY + 82);
+      expect(a.plinthY + 19, name).toBeLessThan(a.panelTop - 36);
+      expect(a.panelTop + 274, name).toBeLessThanOrEqual(L.H);
+    }
+  });
+});
+
+describe('短屏平衡', () => {
+  it('只有车道偏短的屏幕才修正英雄攻击', () => {
+    const shortage = (w: number, h: number) => {
+      const L = createLayout(w, h);
+      const state = createRuntimeState({ ...DEFAULT_RULES }, L);
+      startNewMatch(state, L, undefined, 1);
+      return state.laneShortage;
+    };
+    expect(shortage(390, 844)).toBe(0);
+    expect(shortage(430, 932)).toBe(0);
+    expect(shortage(375, 667)).toBeGreaterThan(0.8);
+    expect(shortage(320, 568)).toBeLessThanOrEqual(1.3);
+  });
+});
+
+describe('文字', () => {
+  it('左括号不会留在行尾，标点不会出现在行首', () => {
+    const lines = wrapText('词缀护盾（功勋×1）', 5, (s) => s.length);
+    expect(lines.join('')).toBe('词缀护盾（功勋×1）');
+    for (const line of lines) {
+      expect(/[（【]$/.test(line), line).toBe(false);
+      expect(/^[）】，。]/.test(line), line).toBe(false);
+    }
+  });
+
+  it('同样的文字只测量一次', () => {
+    let measured = 0;
+    const g = {
+      font: '',
+      measureText: (s: string) => {
+        measured++;
+        return { width: s.length * 20 };
+      },
+    } as unknown as CanvasRenderingContext2D;
+    fitFont(g, '缓存测试', 14, 85);
+    const font = g.font;
+    const first = measured;
+    fitFont(g, '缓存测试', 14, 85);
+    expect(first).toBeGreaterThan(0);
+    expect(measured).toBe(first);
+    expect(g.font).toBe(font);
+  });
+});

@@ -34,7 +34,17 @@ npm run build   # 类型检查、压缩打包 game.js 并同步贴图到 Web 和
                 # Typecheck, minify and package; fails when wx-minigame exceeds 3.5 MB
 npm test        # 运行全部测试，包含 3 英雄 × 5 难度各 100 局的通关率检查
                 # Run all tests, including win rates over 100 matches per hero and difficulty
+npm run assets  # 从 assets-master/ 重新生成全部贴图和图集
+                # Rebuild all sprites and atlases from assets-master/
+npm run assets:pack # 只改了 assets/*.png 时，重新裁边并合并图集
+                    # After changing assets/*.png only: trim and pack the atlases again
 ```
+
+### 贴图与场景 / Sprites and scenes
+
+游戏只发布 `assets/atlas/` 里的 6 张图集，`assets/*.png` 是源文件。替换某张源图后没有重新打包时，构建会给出提示，并把这张图单独放进包里，画面仍然正确，只是体积变大。战场和标题画面由 `src/render/battlefield.ts`、`src/render/titleArt.ts` 用代码绘制，进入画面时画一次并缓存，不占包体积。
+
+Only the 6 atlases in `assets/atlas/` are shipped; `assets/*.png` are their sources. If a source image changes without packing again, the build prints a warning and ships that image on its own: the game still looks right, but the package grows. Battlefields and title picture are painted by `src/render/battlefield.ts` and `src/render/titleArt.ts`, once per screen, and take no package space.
 
 ### 改数值前必读 / Before changing numbers
 

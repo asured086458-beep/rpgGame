@@ -1,6 +1,7 @@
 import {
   AffixId,
   DamageType,
+  EnemySkin,
   EquipId,
   GameRules,
   HeroId,
@@ -60,6 +61,7 @@ export interface SoldierUnit {
 export interface EnemyUnit {
   uid: number;
   archetype: 'grunt' | 'runner' | 'brute' | 'flyer' | 'shaman' | 'elite' | 'boss' | 'mini';
+  skin?: EnemySkin;
   lane: number;
   x: number;
   y: number;
@@ -200,6 +202,7 @@ export interface DamageNumber {
 
 export interface Corpse {
   archetype: EnemyUnit['archetype'];
+  skin?: EnemySkin;
   x: number;
   y: number;
   age: number;
@@ -269,6 +272,7 @@ export interface SpawnQueueItem {
   delay: number;
   lane: number;
   archetype: EnemyUnit['archetype'];
+  skin?: EnemySkin;
   affixes: AffixId[];
   hpMult: number;
   atkMult: number;
@@ -335,6 +339,8 @@ export interface RuntimeState {
   freeSummonCooldownWaves: number;
   /** Times the whole tower park was refined with spare gold in this match. */
   refineLevel: number;
+  /** 0 on normal screens, 1 on 16:9 screens; see HeroDef.shortLaneAtk. */
+  laneShortage: number;
   gateHp: number;
   gateMaxHp: number;
   reviveUsed: boolean;

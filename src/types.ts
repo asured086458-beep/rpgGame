@@ -68,6 +68,11 @@ export interface HeroDef {
   critRate: number;
   /** Extra damage of all towers and soldiers under this hero's command. */
   towerBonus: number;
+  /**
+   * Change of the attack on a 16:9 screen. Its lanes are a quarter shorter, which takes shooting
+   * time from the ranger and brings enemies sooner to the heroes who fight at the gate.
+   */
+  shortLaneAtk: number;
   ultName: string;
   ultDesc: string;
   ultEnergyMax: number;
@@ -133,8 +138,12 @@ export interface AffixDef {
   desc: string;
 }
 
+/** Looks that replace the ordinary sprite of an enemy; the stats stay those of its archetype. */
+export type EnemySkin = 'enemy_vanguard' | 'enemy_twin';
+
 export interface WaveSpawnGroup {
   archetype: 'grunt' | 'runner' | 'brute' | 'flyer' | 'shaman' | 'elite' | 'boss';
+  skin?: EnemySkin;
   count: number;
   affixes: AffixId[];
   hpMult: number;

@@ -49,14 +49,14 @@ import { endGuide } from './core/guide';
 import { computeLayoutMetrics, createEmptyLayout, pickHitTarget, pointInRect } from './core/layout';
 import { RuntimeState } from './core/state';
 import { drawCharacterSlot } from './render/characters';
-import { renderFullGame, UiActionTarget } from './render/ui';
+import { loadSprites, SpriteConfig } from './render/spriteLoader';
+import { SpriteMap } from './render/sprites';
+import { renderFullGame, renderLoadingScreen, UiActionTarget } from './render/ui';
 import { EquipId, HeroId, PetId, PromotionId, WeeklyGoalId } from './types';
 
-interface HostGameGlobal {
+interface HostGameGlobal extends SpriteConfig {
   title?: string;
   rules?: Record<string, unknown>;
-  slots?: Record<string, { file?: string; label?: string; custom?: boolean }>;
-  assets?: Record<string, string>;
   watchRewardedAd?: (slot: string, onReward: () => void) => unknown;
 }
 
@@ -133,7 +133,7 @@ const AD_STUCK_MS = 8000;
     });
   });
 
-  // 3. 加载用户通过 AI 换肤替换的自定义 PNG 贴图（未替换槽位默认走高精度 Canvas 骨骼/积木矢量绘制）
+  // 3. Sprites load in the background; a slot without an image is drawn as vector shapes
   const ALL_SLOTS = [
     'hero_shield',
     'hero_ranger',
@@ -161,6 +161,8 @@ const AD_STUCK_MS = 8000;
     'enemy_flyer',
     'enemy_shaman',
     'enemy_elite',
+    'enemy_vanguard',
+    'enemy_twin',
     'boss_trial',
     'boss_qiongqi',
     'boss_taotie',
@@ -174,61 +176,21 @@ const AD_STUCK_MS = 8000;
     'proj_talisman',
     'proj_venom_dagger',
   ];
-  const customImages: Record<string, HTMLImageElement | null> = {};
-  const loadingSlots: Record<string, boolean> = {};
-
-  function isRasterCustomSlot(key: string): boolean {
-    const slotMeta = GAME.slots && GAME.slots[key];
-    const url = GAME.assets && GAME.assets[key];
-    if (!url) return false;
-    if (slotMeta && slotMeta.custom === false) return false;
-    const file = (slotMeta && slotMeta.file) || '';
-    return (
-      /\.(png|webp|jpg|jpeg)(\?.*)?$/i.test(url) ||
-      /\.(png|webp|jpg|jpeg)$/i.test(file) ||
-      /^data:image\/(png|webp|jpeg)/i.test(url)
-    );
-  }
-
-  let rendersPosted = false;
-  function maybePostRenders(): void {
-    if (rendersPosted) return;
-    for (const k of ALL_SLOTS) {
-      if (loadingSlots[k]) return;
-    }
-    rendersPosted = true;
+  const sprites: SpriteMap = {};
+  const loader = loadSprites(GAME, ALL_SLOTS, sprites, () => {
     try {
       postToHost({ type: 'renders', renders: renderSlots(256) });
     } catch (e) {
       const err = e as Error;
       postToHost({ type: 'error', message: `renders failed: ${err.message || err}` });
     }
-  }
-
-  for (const key of ALL_SLOTS) {
-    customImages[key] = null;
-    if (isRasterCustomSlot(key)) {
-      const url = GAME.assets![key];
-      loadingSlots[key] = true;
-      const img = new Image();
-      img.onload = () => {
-        customImages[key] = img;
-        loadingSlots[key] = false;
-        maybePostRenders();
-      };
-      img.onerror = () => {
-        loadingSlots[key] = false;
-        maybePostRenders();
-      };
-      img.src = url;
-    }
-  }
+  });
 
   // 4. Studio 角色特写导出钩子
   function renderSlots(size = 256): Record<string, string> {
     const out: Record<string, string> = {};
     for (const key of ALL_SLOTS) {
-      if (isRasterCustomSlot(key)) continue;
+      if (loader.hasImage(key)) continue;
       const c = document.createElement('canvas');
       c.width = size;
       c.height = size;
@@ -241,7 +203,6 @@ const AD_STUCK_MS = 8000;
     return out;
   }
   winAny.__renderSlots = renderSlots;
-  maybePostRenders();
 
   // 5. Studio Playtest 状态巡检与自动驾驶钩子
   winAny.__gameState = function getGameState() {
@@ -857,7 +818,9 @@ const AD_STUCK_MS = 8000;
     updateSimulation(state, dt, L, emitPhase);
     sfx.warmUp();
     music.update(pickSong(), state.phase === 'playing' && state.battleModal !== 'none');
-    activeHitTargets = renderFullGame(ctx, canvas!, state, L, customImages, nowMs / 1000);
+    activeHitTargets = loader.isReady()
+      ? renderFullGame(ctx, canvas!, state, L, sprites, nowMs / 1000)
+      : renderLoadingScreen(ctx, canvas!, L, nowMs / 1000);
   }
 
   requestAnimationFrame(loop);

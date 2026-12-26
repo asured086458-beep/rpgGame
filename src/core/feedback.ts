@@ -61,6 +61,7 @@ export function addCorpse(state: RuntimeState, enemy: EnemyUnit): void {
   if (state.corpses.length >= MAX_CORPSES) state.corpses.shift();
   state.corpses.push({
     archetype: enemy.archetype,
+    skin: enemy.skin,
     x: enemy.x,
     y: enemy.y,
     age: 0,

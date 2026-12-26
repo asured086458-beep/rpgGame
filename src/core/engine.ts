@@ -360,6 +360,7 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     summonCount: 0,
     freeSummonCooldownWaves: 0,
     refineLevel: 0,
+    laneShortage: 0,
     gateHp: rules.gateMaxHp,
     gateMaxHp: rules.gateMaxHp,
     reviveUsed: false,
@@ -500,7 +501,17 @@ function computeHeroAtk(state: RuntimeState): number {
     (1 + getBloodOathBonus(state));
   mult *= 1 + (getPromotion(state)?.atkBonus || 0);
   if (hasEquip(state, 'longlin_blade')) mult *= 1.38;
+  mult *= 1 + HEROES[hero.id].shortLaneAtk * state.laneShortage;
   return Math.round(HEROES[hero.id].baseAtk * mult);
+}
+
+/** Lane lengths of a 19.5:9 screen, on which the numbers are tuned, and of a 16:9 screen. */
+const FULL_LANE = 464;
+const SHORT_LANE = 355;
+
+function getLaneShortage(L: LayoutMetrics): number {
+  const shortage = (FULL_LANE - (L.gateY - L.spawnY)) / (FULL_LANE - SHORT_LANE);
+  return Math.max(0, Math.min(1.3, shortage));
 }
 
 export function getHeroBlockCap(state: RuntimeState): number {
@@ -561,6 +572,7 @@ export function startNewMatch(
   state.summonCount = 0;
   state.freeSummonCooldownWaves = 0;
   state.refineLevel = 0;
+  state.laneShortage = getLaneShortage(L);
   state.gateMaxHp = state.rules.gateMaxHp + getTalentLevel(state, 't_gate') * 12 + codex.gateFlat;
   state.gateHp = state.gateMaxHp;
   state.reviveUsed = false;
@@ -960,6 +972,7 @@ export function beginWaveCombat(state: RuntimeState, early = false, L?: LayoutMe
         delay: delayCursor,
         lane,
         archetype: g.archetype,
+        skin: g.skin,
         affixes: [...g.affixes],
         hpMult: g.hpMult * hpMult,
         atkMult: (1 + (state.wave - 1) * 0.08) * diff.atkMult * frenzy.atk,
@@ -1173,6 +1186,7 @@ function spawnEnemyFromItem(state: RuntimeState, item: SpawnQueueItem, L: Layout
   state.enemies.push({
     uid: allocUid(),
     archetype: item.archetype,
+    skin: item.skin,
     lane: item.lane,
     x: L.laneCenters[item.lane] + (random(state) - 0.5) * 10,
     y: L.spawnY,
