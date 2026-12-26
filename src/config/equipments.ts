@@ -57,7 +57,7 @@ export const EQUIPMENTS: Record<EquipId, EquipDef> = {
     name: '裂石镇关盾',
     recipe: { xuantie: 2, longlin: 1 },
     setId: 'zhenyue',
-    desc: '英雄阻挡+1，受击震退反伤，每波修城门6血',
+    desc: '英雄阻挡+1，受击反弹45%伤害，每波修城门6血',
     codexBonusDesc: '图鉴永久：城门耐久上限+4',
   },
   chitong_crossbow: {
@@ -71,7 +71,7 @@ export const EQUIPMENTS: Record<EquipId, EquipDef> = {
     id: 'jinglei_seal',
     name: '惊雷战技符',
     recipe: { chitong: 2, fengyu: 1 },
-    desc: '大招充能速度+35%，法术与大招伤害+28%',
+    desc: '大招充能+35%，方士普攻与英雄大招伤害+28%',
     codexBonusDesc: '图鉴永久：英雄大招伤害+4%',
   },
   longlin_blade: {
@@ -87,7 +87,7 @@ export const EQUIPMENTS: Record<EquipId, EquipDef> = {
     name: '凤羽踏云靴',
     recipe: { fengyu: 2, chitong: 1 },
     setId: 'longfeng',
-    desc: '换道移速翻倍，全队对精英与首领伤害+22%',
+    desc: '换道翻倍快，3秒攻速+35%；精英首领受伤+22%',
     codexBonusDesc: '图鉴永久：对首领伤害+3%',
   },
 };

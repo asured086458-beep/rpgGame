@@ -43,6 +43,10 @@ export interface PromotionDef {
   name: string;
   tag: string;
   desc: string;
+  /** Extra attack of the hero, as a share of the normal attack. */
+  atkBonus: number;
+  /** Added to the hero's own towerBonus. */
+  towerBonus?: number;
   accent: string;
 }
 
@@ -58,11 +62,12 @@ export interface HeroDef {
   baseAtk: number;
   atkInterval: number;
   range: number;
-  canHitAir: boolean;
   damageType: DamageType;
   blockCap: number;
   armor: number;
   critRate: number;
+  /** Extra damage of all towers and soldiers under this hero's command. */
+  towerBonus: number;
   ultName: string;
   ultDesc: string;
   ultEnergyMax: number;
@@ -150,8 +155,12 @@ export interface DifficultyDef {
   name: string;
   subtitle: string;
   hpMult: number;
+  /** Extra enemy life per wave, as a share of the first wave's life. */
+  hpGrowth: number;
   atkMult: number;
   speedMult: number;
+  /** Multiplies the damage of enemies that reach the city gate. */
+  gateMult: number;
   rewardMult: number;
   unlockedAffixes: AffixId[];
   introNote: string;
@@ -185,8 +194,24 @@ export interface TalentDef {
   name: string;
   desc: string;
   maxLevel: number;
+  /** Merit for the first level; see getTalentCost for the later ones. */
   baseCost: number;
-  costStep: number;
+}
+
+export type WeeklyGoalId = 'win' | 'duel' | 'craft';
+
+export interface WeeklyGoalDef {
+  id: WeeklyGoalId;
+  name: string;
+  target: number;
+  reward: number;
+}
+
+export interface WeeklyProgress {
+  /** Monday of the week the numbers belong to (YYYY-MM-DD, Beijing time). */
+  key: string;
+  progress: Partial<Record<WeeklyGoalId, number>>;
+  claimed: WeeklyGoalId[];
 }
 
 export interface PlayerSettings {
@@ -213,4 +238,5 @@ export interface SaveData {
   talents: Record<string, number>;
   equipCodex: EquipId[];
   dailyClaims: Record<string, string>;
+  weekly: WeeklyProgress;
 }

@@ -23,7 +23,7 @@ export const TOWERS: Record<TowerId, TowerDef> = {
     atkInterval: 0.68,
     splashRadius: 0,
     chainCount: 1,
-    star3Perk: '3★破甲重矢：每3击造成1.85倍伤害并额外破盾',
+    star3Perk: '3★破甲重矢：每3击造成1.85倍伤害，对护盾再翻倍',
     accent: PALETTE.wood,
   },
   cannon: {
@@ -38,7 +38,7 @@ export const TOWERS: Record<TowerId, TowerDef> = {
     atkInterval: 1.45,
     splashRadius: 72,
     chainCount: 1,
-    star3Perk: '3★震岳碎石：溅射中心附带0.45秒眩晕与微击退',
+    star3Perk: '3★震岳碎石：溅射范围附带0.45秒眩晕与微击退',
     accent: PALETTE.coral,
   },
   ice: {
@@ -61,7 +61,7 @@ export const TOWERS: Record<TowerId, TowerDef> = {
     slotKey: 'tower_thunder',
     name: '天雷法坛',
     shortName: '雷坛',
-    roleTag: '连锁闪电·破甲',
+    roleTag: '连锁闪电·群伤',
     damageType: 'magic',
     canHitAir: true,
     baseAtk: 22,
@@ -98,7 +98,7 @@ export const TOWERS: Record<TowerId, TowerDef> = {
     atkInterval: 5.6,
     splashRadius: 0,
     chainCount: 1,
-    star3Perk: '3★白毦重卫：卫兵生命与攻击+45%，登场嘲讽阻挡+1',
+    star3Perk: '3★白毦重卫：卫兵生命与攻击+45%，阻挡+1',
     accent: PALETTE.mintForest,
   },
 };

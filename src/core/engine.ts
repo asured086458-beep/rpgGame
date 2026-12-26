@@ -3,17 +3,19 @@ import { sfx } from '../audio/sfx';
 import { EQUIP_ORDER, EQUIP_SETS, EQUIPMENTS, MATERIAL_ORDER, MATERIALS } from '../config/equipments';
 import { HEROES, SKILL_CARDS } from '../config/heroes';
 import { PALETTE } from '../config/palette';
-import { loadSaveData, persistSaveData, PETS, TALENTS } from '../config/progression';
+import { addWeeklyProgress, loadSaveData, persistSaveData, PETS, TALENTS } from '../config/progression';
 import { getTowerStarMultiplier, TOWER_ORDER, TOWERS } from '../config/towers';
-import { buildWaveDef, CHALLENGE_BOSSES, DIFFICULTIES } from '../config/waves';
+import { buildWaveDef, CHALLENGE_BOSSES, DIFFICULTIES, getFrenzy } from '../config/waves';
 import {
   AffixId,
   DamageType,
+  DifficultyDef,
   EquipId,
   GameRules,
   HeroId,
   MaterialId,
   PetId,
+  PromotionDef,
   PromotionId,
   TowerId,
 } from '../types';
@@ -27,6 +29,7 @@ import {
 } from './feedback';
 import { getGuidedTower, noteGuideAction, startGuide, updateGuide } from './guide';
 import { LayoutMetrics } from './layout';
+import { createSeed, random, randomItem, shuffled } from './rng';
 import {
   EnemyUnit,
   HeroRuntime,
@@ -37,6 +40,9 @@ import {
   SoldierUnit,
   SpawnQueueItem,
 } from './state';
+
+const COMMON_MATERIALS = MATERIAL_ORDER.filter((m) => !MATERIALS[m].rare);
+const RARE_MATERIALS = MATERIAL_ORDER.filter((m) => MATERIALS[m].rare);
 
 let nextUid = 1;
 export function allocUid(): number {
@@ -71,11 +77,12 @@ export function resolveGameRules(raw: Record<string, unknown> | undefined): Game
   return out;
 }
 
+/**
+ * Quick steps up to the promotion at level 10, long ones afterwards: a full match asks for about
+ * 11 choices, and the promotion comes with enough waves left to enjoy it.
+ */
 export function expRequiredForLevel(level: number): number {
-  if (level < 10) {
-    return Math.round(34 + (level - 1) * 16 + Math.max(0, level - 4) * 5);
-  }
-  return Math.round(215 + (level - 10) * 48);
+  return level < 10 ? 60 + (level - 1) * 50 : 900 + (level - 10) * 500;
 }
 
 /** An ad that covered the screen longer than this ends in the pause menu instead of live combat. */
@@ -243,6 +250,7 @@ interface SpawnProjectileOpts {
   applyPoisonStacks?: number;
   applyStun?: number;
   applyVuln?: number;
+  shieldBreak?: number;
   fromHero?: boolean;
   crit?: boolean;
 }
@@ -281,6 +289,7 @@ function spawnProjectile(state: RuntimeState, opts: SpawnProjectileOpts): void {
     applyPoisonStacks: opts.applyPoisonStacks || 0,
     applyStun: opts.applyStun || 0,
     applyVuln: opts.applyVuln || 0,
+    shieldBreak: opts.shieldBreak || 1,
     fromHero: !!opts.fromHero,
     crit: !!opts.crit,
   });
@@ -330,11 +339,14 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     battleModal: 'none',
     modalGuard: 0,
     restartGuard: 0,
+    refineGuard: 0,
     adStartedAt: null,
     speedMult: save.settings.speedMult,
     endlessMode: rules.endless > 0,
     trialHeroId: null,
     fps: 60,
+    rng: createSeed(),
+    stepDebt: 0,
     elapsed: 0,
     matchTimer: 0,
     shake: 0,
@@ -347,6 +359,7 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     gold: rules.startGold,
     summonCount: 0,
     freeSummonCooldownWaves: 0,
+    refineLevel: 0,
     gateHp: rules.gateMaxHp,
     gateMaxHp: rules.gateMaxHp,
     reviveUsed: false,
@@ -460,22 +473,34 @@ export function recalcHeroStats(state: RuntimeState, healRatio = 0): void {
   if (hasEquip(state, 'xuantie_armor')) hpMult *= 1.45;
   if (hasEquipSet(state, 'zhenyue')) hpMult *= 1.25;
 
-  let atkMult =
-    lvScale *
-    (1 + getTalentLevel(state, 't_hero') * 0.08 + codex.heroAtkPct) *
-    (1 + getCardStack(state, 'tm_atk') * 0.12);
-  if (hero.promotion === 'liedi') atkMult *= 1.38;
-  if (hasEquip(state, 'longlin_blade')) atkMult *= 1.38;
-  if (hero.id === 'shield' && getCardStack(state, 'sh_9') > 0) {
-    const lostTenPct = Math.floor(((1 - hero.hp / Math.max(1, hero.maxHp)) * 100) / 10);
-    atkMult *= 1 + Math.max(0, lostTenPct) * 0.06;
-  }
-
   const prevMax = Math.max(1, hero.maxHp);
   const ratio = hero.hp / prevMax;
   hero.maxHp = Math.round(def.baseHp * hpMult);
-  hero.atk = Math.round(def.baseAtk * atkMult);
   hero.hp = Math.min(hero.maxHp, Math.round(hero.maxHp * Math.max(ratio, healRatio)));
+  hero.atk = computeHeroAtk(state);
+}
+
+/** Bonus of the 守关血誓 card: 6% attack and attack speed per 10% of life lost. */
+function getBloodOathBonus(state: RuntimeState): number {
+  if (getCardStack(state, 'sh_9') === 0) return 0;
+  const lost = 1 - state.hero.hp / Math.max(1, state.hero.maxHp);
+  return Math.max(0, Math.floor(lost * 10)) * 0.06;
+}
+
+function getPromotion(state: RuntimeState): PromotionDef | undefined {
+  return HEROES[state.hero.id].promotions.find((p) => p.id === state.hero.promotion);
+}
+
+function computeHeroAtk(state: RuntimeState): number {
+  const hero = state.hero;
+  let mult =
+    (1 + (hero.level - 1) * 0.09) *
+    (1 + getTalentLevel(state, 't_hero') * 0.08 + getCodexBonus(state).heroAtkPct) *
+    (1 + getCardStack(state, 'tm_atk') * 0.12) *
+    (1 + getBloodOathBonus(state));
+  mult *= 1 + (getPromotion(state)?.atkBonus || 0);
+  if (hasEquip(state, 'longlin_blade')) mult *= 1.38;
+  return Math.round(HEROES[hero.id].baseAtk * mult);
 }
 
 export function getHeroBlockCap(state: RuntimeState): number {
@@ -503,18 +528,19 @@ export function getHeroAttackInterval(state: RuntimeState): number {
     if (hasEquip(state, 'fengyu_boots')) spdBonus += 0.35;
     if (getCardStack(state, 'rg_9') > 0) spdBonus += 0.3;
   }
-  if (hero.id === 'shield' && getCardStack(state, 'sh_9') > 0) {
-    const lostTenPct = Math.floor(((1 - hero.hp / Math.max(1, hero.maxHp)) * 100) / 10);
-    spdBonus += Math.max(0, lostTenPct) * 0.06;
-  }
+  spdBonus += getBloodOathBonus(state);
   return Math.max(0.2, def.atkInterval / (1 + spdBonus));
 }
 
+/** The same seed and the same inputs replay the same match, whatever the frame rate. */
 export function startNewMatch(
   state: RuntimeState,
   L: LayoutMetrics,
   emitPhase?: () => void,
+  seed = createSeed(),
 ): void {
+  state.rng = seed >>> 0;
+  state.stepDebt = 0;
   const heroId = state.trialHeroId || state.save.selectedHero || 'shield';
   const codex = getCodexBonus(state);
 
@@ -534,6 +560,7 @@ export function startNewMatch(
   state.gold = state.rules.startGold + getTalentLevel(state, 't_gold') * 8;
   state.summonCount = 0;
   state.freeSummonCooldownWaves = 0;
+  state.refineLevel = 0;
   state.gateMaxHp = state.rules.gateMaxHp + getTalentLevel(state, 't_gate') * 12 + codex.gateFlat;
   state.gateHp = state.gateMaxHp;
   state.reviveUsed = false;
@@ -564,12 +591,10 @@ export function startNewMatch(
 
   const forgeLv = getTalentLevel(state, 't_forge');
   if (forgeLv >= 1) {
-    const commonPick: MaterialId = Math.random() < 0.5 ? 'xuantie' : 'chitong';
-    state.materials[commonPick] += 1;
+    state.materials[randomItem(state, COMMON_MATERIALS)] += 1;
   }
   if (forgeLv >= 2) {
-    const rarePick: MaterialId = Math.random() < 0.5 ? 'longlin' : 'fengyu';
-    state.materials[rarePick] += 1;
+    state.materials[randomItem(state, RARE_MATERIALS)] += 1;
   }
 
   const boss0 = CHALLENGE_BOSSES[0];
@@ -625,18 +650,12 @@ export function summonRandomTower(state: RuntimeState, L: LayoutMetrics, free = 
   }
 
   // 优先选中间双道隔离列空位，体验更友好
-  emptyIndices.sort((a, b) => {
-    const colA = a % 4;
-    const colB = b % 4;
-    const scoreA = colA === 1 || colA === 2 ? 0 : 1;
-    const scoreB = colB === 1 || colB === 2 ? 0 : 1;
-    return scoreA - scoreB || Math.random() - 0.5;
-  });
-  const slotIndex = emptyIndices[0];
+  const middle = emptyIndices.filter((i) => i % 4 === 1 || i % 4 === 2);
+  const slotIndex = randomItem(state, middle.length > 0 ? middle : emptyIndices);
   const guidedTower = getGuidedTower(state);
-  const towerId = guidedTower || TOWER_ORDER[Math.floor(Math.random() * TOWER_ORDER.length)];
+  const towerId = guidedTower || randomItem(state, TOWER_ORDER);
   const luckyChance = getTalentLevel(state, 't_lucky') * 0.05;
-  const star = !guidedTower && Math.random() < luckyChance ? 2 : 1;
+  const star = !guidedTower && random(state) < luckyChance ? 2 : 1;
 
   state.towers[slotIndex] = {
     uid: allocUid(),
@@ -665,6 +684,37 @@ export function summonRandomTower(state: RuntimeState, L: LayoutMetrics, free = 
   }
   sfx.play('summon');
   noteGuideAction(state, 'summon');
+  return true;
+}
+
+/** Damage bonus of all towers and soldiers per refinement. */
+export const REFINE_BONUS = 0.06;
+
+/** Earlier gold is better spent on towers, so the offer would only mislead new players. */
+const REFINE_FROM_WAVE = 6;
+
+/** Refining is the use for spare gold late in a match, when another tower costs too much. */
+export function canRefine(state: RuntimeState): boolean {
+  return state.wave >= REFINE_FROM_WAVE && state.towers.some((t) => t !== null);
+}
+
+export function getRefineCost(state: RuntimeState): number {
+  return 60 + state.refineLevel * 30;
+}
+
+export function refineTowers(state: RuntimeState, L: LayoutMetrics): boolean {
+  if (!canRefine(state) || state.refineGuard > 0) return false;
+  const cost = getRefineCost(state);
+  if (state.gold < cost) {
+    showToast(state, `军饷不足（需 ${cost} 金）`);
+    return false;
+  }
+  state.gold -= cost;
+  state.refineLevel += 1;
+  for (const slot of L.towerSlots) addParticles(state, slot.cx, slot.cy, PALETTE.gold, 4, 80);
+  showToast(state, `全军精锻 ${state.refineLevel} 级：塔与卫兵伤害 +${Math.round(state.refineLevel * REFINE_BONUS * 100)}%`);
+  sfx.play('craft');
+  haptics.pulse('light');
   return true;
 }
 
@@ -804,13 +854,15 @@ export function craftEquipment(state: RuntimeState, equipId: EquipId, L: LayoutM
     state.materials[mat] -= def.recipe[mat] || 0;
   }
   state.craftedEquips.push(equipId);
+  state.refineGuard = 0.7;
 
   let newCodex = false;
   if (!state.save.equipCodex.includes(equipId)) {
     state.save.equipCodex.push(equipId);
-    persistSaveData(state.save);
     newCodex = true;
   }
+  addWeeklyProgress(state.save, 'craft');
+  persistSaveData(state.save);
 
   recalcHeroStats(state, 0);
   addParticles(state, L.forgeBox.x + L.forgeBox.w * 0.5, L.forgeBox.y + 30, PALETTE.gold, 20, 130);
@@ -873,6 +925,12 @@ export function retreatFromChallenge(state: RuntimeState): void {
   showToast(state, '英雄已撤回正面城门驻守！');
 }
 
+/** Difficulty of the running match; endless never uses the easiest one. */
+export function getMatchDifficulty(state: RuntimeState): DifficultyDef {
+  const level = state.endlessMode ? Math.max(2, state.save.selectedDiff) : state.save.selectedDiff;
+  return DIFFICULTIES[Math.max(0, Math.min(DIFFICULTIES.length - 1, level - 1))];
+}
+
 export function beginWaveCombat(state: RuntimeState, early = false, L?: LayoutMetrics): void {
   if (state.subPhase === 'combat') return;
   if (early && state.prepTimer > 0.4) {
@@ -885,9 +943,12 @@ export function beginWaveCombat(state: RuntimeState, early = false, L?: LayoutMe
   state.subPhase = 'combat';
   state.prepTimer = 0;
 
-  const diffLevel = state.endlessMode ? Math.max(2, state.save.selectedDiff) : state.save.selectedDiff;
-  const waveDef = buildWaveDef(state.wave, diffLevel);
-  const diff = DIFFICULTIES[Math.max(0, Math.min(4, diffLevel - 1))];
+  const diff = getMatchDifficulty(state);
+  const waveDef = buildWaveDef(state.wave, diff.level);
+  const frenzy = getFrenzy(state.wave);
+  const hpMult =
+    (1 + (state.wave - 1) * diff.hpGrowth) * diff.hpMult * frenzy.hp * state.rules.enemyHpScale;
+  if (frenzy.level === 1) showToast(state, '敌军狂暴！此后每一波都会更强更快');
 
   const queue: SpawnQueueItem[] = [];
   let delayCursor = 0.25;
@@ -900,8 +961,9 @@ export function beginWaveCombat(state: RuntimeState, early = false, L?: LayoutMe
         lane,
         archetype: g.archetype,
         affixes: [...g.affixes],
-        hpMult: g.hpMult * diff.hpMult * state.rules.enemyHpScale,
-        speedMult: g.speedMult * diff.speedMult * state.rules.enemySpeedScale,
+        hpMult: g.hpMult * hpMult,
+        atkMult: (1 + (state.wave - 1) * 0.08) * diff.atkMult * frenzy.atk,
+        speedMult: g.speedMult * diff.speedMult * frenzy.speed * state.rules.enemySpeedScale,
       });
       delayCursor += g.archetype === 'boss' ? 1.4 : g.archetype === 'elite' ? 1.15 : 0.72;
     }
@@ -928,11 +990,10 @@ export function triggerHeroUltimate(state: RuntimeState, L: LayoutMetrics): bool
 
   const codex = getCodexBonus(state);
   const ultDmgMult =
-    (1 + codex.ultDmgPct + (hasEquip(state, 'jinglei_seal') ? 0.28 : 0)) *
-    (hasEquipSet(state, 'longfeng') ? 1.18 : 1);
+    1 + codex.ultDmgPct + (hasEquip(state, 'jinglei_seal') ? 0.28 : 0);
 
   if (hero.id === 'shield') {
-    const shieldGain = Math.round(hero.maxHp * (0.45 + getCardStack(state, 'sh_4') * 0.15));
+    const shieldGain = Math.round(hero.maxHp * 0.45 * (1 + getCardStack(state, 'sh_4') * 0.3));
     hero.shield = Math.max(hero.shield, shieldGain);
     const gateHeal = 6 + getCardStack(state, 'sh_4') * 10;
     state.gateHp = Math.min(state.gateMaxHp, state.gateHp + gateHeal);
@@ -967,7 +1028,7 @@ export function triggerHeroUltimate(state: RuntimeState, L: LayoutMetrics): bool
       const tx = target ? target.x : L.laneCenters[lane];
       const ty = target ? target.y : L.spawnY + 80 + (i % 5) * 45;
       spawnProjectile(state, {
-        x: L.laneCenters[lane] + (Math.random() - 0.5) * 26,
+        x: L.laneCenters[lane] + (random(state) - 0.5) * 26,
         y: L.battleTop + 8,
         tx,
         ty,
@@ -996,7 +1057,7 @@ export function triggerHeroUltimate(state: RuntimeState, L: LayoutMetrics): bool
   }
   if (hero.promotion === 'bingpo') {
     for (const e of state.enemies) {
-      e.freezeTimer = Math.max(e.freezeTimer, 2.2);
+      e.freezeTimer = Math.max(e.freezeTimer, 1.3);
     }
     addFloater(state, L.W * 0.5, L.heroY - 80, '冰魄封天 · 全场冻结！', PALETTE.frostJade, 15);
   } else {
@@ -1012,12 +1073,9 @@ export function rollSkillCardChoices(state: RuntimeState): void {
     return getCardStack(state, c.id) < c.maxStacks;
   });
 
-  const picked: string[] = [];
-  const shuffled = [...pool].sort(() => Math.random() - 0.5);
-  for (const c of shuffled) {
-    if (picked.length >= 3) break;
-    picked.push(c.id);
-  }
+  const picked = shuffled(state, pool)
+    .slice(0, 3)
+    .map((c) => c.id);
 
   // 保底属性兵书补齐，永不空选
   const tomes = SKILL_CARDS.filter((c) => c.heroId === 'tome');
@@ -1040,8 +1098,8 @@ export function chooseSkillCard(state: RuntimeState, cardId: string): boolean {
   if (cardId === 'cm_3') {
     state.gold += 30;
   } else if (cardId === 'cm_4') {
-    const common: MaterialId = Math.random() < 0.5 ? 'xuantie' : 'chitong';
-    const rare: MaterialId = Math.random() < 0.5 ? 'longlin' : 'fengyu';
+    const common = randomItem(state, COMMON_MATERIALS);
+    const rare = randomItem(state, RARE_MATERIALS);
     state.materials[common] += 1;
     state.materials[rare] += 1;
     showToast(state, `获得锻造材料：${MATERIALS[common].name}×1、${MATERIALS[rare].name}×1`);
@@ -1106,8 +1164,7 @@ function spawnEnemyFromItem(state: RuntimeState, item: SpawnQueueItem, L: Layout
     mini: { hp: 38, atk: 8, speed: 52, gold: 2, exp: 5 },
   };
   const b = baseByArch[item.archetype];
-  const waveScale = 1 + (state.wave - 1) * 0.13;
-  const maxHp = Math.max(20, Math.round(b.hp * waveScale * item.hpMult));
+  const maxHp = Math.max(20, Math.round(b.hp * item.hpMult));
   const hasFast = item.affixes.includes('fast');
   const isFlying = item.archetype === 'flyer' || item.affixes.includes('flying');
   const hasShield = item.affixes.includes('shield');
@@ -1117,14 +1174,14 @@ function spawnEnemyFromItem(state: RuntimeState, item: SpawnQueueItem, L: Layout
     uid: allocUid(),
     archetype: item.archetype,
     lane: item.lane,
-    x: L.laneCenters[item.lane] + (Math.random() - 0.5) * 10,
+    x: L.laneCenters[item.lane] + (random(state) - 0.5) * 10,
     y: L.spawnY,
     hp: maxHp,
     maxHp,
     shield: maxShield,
     maxShield,
-    atk: Math.round(b.atk * (1 + (state.wave - 1) * 0.08)),
-    speed: b.speed * item.speedMult * (hasFast ? 1.42 : 1),
+    atk: Math.round(b.atk * item.atkMult),
+    speed: b.speed * item.speedMult * (hasFast ? 1.45 : 1),
     isFlying,
     isElite: item.archetype === 'elite' || item.archetype === 'boss',
     isBoss: item.archetype === 'boss',
@@ -1159,6 +1216,7 @@ function applyDamageToEnemy(
   L: LayoutMetrics,
   fromHero = false,
   crit = false,
+  shieldBreak = 1,
 ): void {
   if (enemy.hp <= 0) return;
   let dmg = rawDmg;
@@ -1191,7 +1249,7 @@ function applyDamageToEnemy(
   if (fromHero && state.hero.id === 'ranger' && enemy.isFlying) {
     dmg *= 1.3;
   }
-  if (state.hero.promotion === 'bingpo' && (enemy.freezeTimer > 0 || enemy.slowTimer > 0)) {
+  if (state.hero.promotion === 'bingpo' && enemy.freezeTimer > 0) {
     dmg *= 1.45;
   }
 
@@ -1218,9 +1276,9 @@ function applyDamageToEnemy(
   if (crit) sfx.play('crit');
 
   if (enemy.shield > 0) {
-    const absorbed = Math.min(enemy.shield, dmg);
+    const absorbed = Math.min(enemy.shield, dmg * shieldBreak);
     enemy.shield -= absorbed;
-    dmg -= absorbed;
+    dmg -= absorbed / shieldBreak;
   }
   if (dmg > 0) {
     enemy.hp -= dmg;
@@ -1284,8 +1342,8 @@ function handleEnemyDeath(
 
   // 材料掉落：精英必掉普通+稀有；普通小怪 9% 概率掉普通材料
   if (enemy.isBoss || enemy.isElite) {
-    const cMat: MaterialId = Math.random() < 0.5 ? 'xuantie' : 'chitong';
-    const rMat: MaterialId = Math.random() < 0.5 ? 'longlin' : 'fengyu';
+    const cMat = randomItem(state, COMMON_MATERIALS);
+    const rMat = randomItem(state, RARE_MATERIALS);
     state.materials[cMat] += 1;
     state.materials[rMat] += 1;
     addFloater(
@@ -1296,15 +1354,8 @@ function handleEnemyDeath(
       PALETTE.coralDark,
       12,
     );
-  } else if (enemy.archetype !== 'mini' && Math.random() < 0.095) {
-    const mat: MaterialId =
-      Math.random() < 0.22
-        ? Math.random() < 0.5
-          ? 'longlin'
-          : 'fengyu'
-        : Math.random() < 0.5
-          ? 'xuantie'
-          : 'chitong';
+  } else if (enemy.archetype !== 'mini' && random(state) < 0.095) {
+    const mat = randomItem(state, random(state) < 0.22 ? RARE_MATERIALS : COMMON_MATERIALS);
     state.materials[mat] += 1;
     addFloater(state, enemy.x, enemy.y - 8, `+${MATERIALS[mat].name}`, MATERIALS[mat].color, 11);
   }
@@ -1391,7 +1442,7 @@ function damageChallengeBoss(
   if (state.challenge.bossHp <= 0) {
     const boss = CHALLENGE_BOSSES[Math.min(CHALLENGE_BOSSES.length - 1, state.challenge.tierIndex)];
     state.challenge.active = false;
-    state.challenge.cooldownWaves = 1;
+    state.challenge.cooldownWaves = 2;
     state.challenge.tierIndex = Math.min(CHALLENGE_BOSSES.length - 1, state.challenge.tierIndex + 1);
     state.hero.inChallenge = false;
     state.challengesWon += 1;
@@ -1408,12 +1459,13 @@ function damageChallengeBoss(
           ? 'longlin'
           : i === 1
             ? 'fengyu'
-            : MATERIAL_ORDER[Math.floor(Math.random() * MATERIAL_ORDER.length)];
+            : randomItem(state, MATERIAL_ORDER);
       state.materials[m] += 1;
       droppedNames.push(MATERIALS[m].name);
     }
 
     state.save.merit += boss.soulReward;
+    addWeeklyProgress(state.save, 'duel');
     persistSaveData(state.save);
 
     state.challenge.lastResultNote = `斩杀${boss.name}！获 ${droppedNames.join('·')}`;
@@ -1439,8 +1491,7 @@ function finishWaveAndSettleInterest(
   L: LayoutMetrics,
   emitPhase?: () => void,
 ): void {
-  const diffLevel = state.endlessMode ? Math.max(2, state.save.selectedDiff) : state.save.selectedDiff;
-  const waveDef = buildWaveDef(state.wave, diffLevel);
+  const waveDef = buildWaveDef(state.wave, getMatchDifficulty(state).level);
 
   const interest = computeExpectedInterest(state);
   const waveGold = waveDef.rewardGold;
@@ -1528,6 +1579,7 @@ export function concludeMatch(
 
   state.save.merit += rawMerit;
   if (won && !state.endlessMode) {
+    addWeeklyProgress(state.save, 'win');
     state.save.endlessUnlocked = true;
     if (state.save.selectedDiff >= state.save.maxUnlockedDiff && state.save.maxUnlockedDiff < 5) {
       state.save.maxUnlockedDiff += 1;
@@ -1560,6 +1612,28 @@ export function concludeMatch(
   if (emitPhase) emitPhase();
 }
 
+/**
+ * Combat always advances in steps of this length. A slow phone or double speed only runs more
+ * steps per frame, so nobody shoots less or meets faster enemies because of the frame rate.
+ */
+export const SIM_STEP = 1 / 60;
+
+/** Opens the promotion or card window that is due; it waits while the player drags something. */
+function openPendingChoice(state: RuntimeState): void {
+  if (state.battleModal !== 'none' || state.drag) return;
+  if (state.pendingPromotion) {
+    state.battleModal = 'promotion';
+    state.modalGuard = 0.32;
+  } else if (state.pendingLevelUps > 0) {
+    state.pendingLevelUps -= 1;
+    state.rerollAdUsedThisModal = false;
+    rollSkillCardChoices(state);
+    state.battleModal = 'levelup';
+    state.modalGuard = 0.32;
+  }
+}
+
+/** Advances everything by one displayed frame of rawDt seconds. */
 export function updateSimulation(
   state: RuntimeState,
   rawDt: number,
@@ -1567,6 +1641,7 @@ export function updateSimulation(
   emitPhase?: () => void,
 ): void {
   if (state.restartGuard > 0) state.restartGuard = Math.max(0, state.restartGuard - rawDt);
+  if (state.refineGuard > 0) state.refineGuard = Math.max(0, state.refineGuard - rawDt);
   if (state.modalGuard > 0) state.modalGuard = Math.max(0, state.modalGuard - rawDt);
   if (state.toastTimer > 0) state.toastTimer = Math.max(0, state.toastTimer - rawDt);
   if (state.shake > 0) state.shake = Math.max(0, state.shake - rawDt);
@@ -1609,22 +1684,7 @@ export function updateSimulation(
   }
 
   // 若无拖拽操作且有待结算的10级流派觉醒或升级三选一，自动弹出卡片选择并安全暂停战斗
-  if (state.battleModal === 'none' && !state.drag) {
-    if (state.pendingPromotion) {
-      state.battleModal = 'promotion';
-      state.modalGuard = 0.32;
-      return;
-    }
-    if (state.pendingLevelUps > 0) {
-      state.pendingLevelUps -= 1;
-      state.rerollAdUsedThisModal = false;
-      rollSkillCardChoices(state);
-      state.battleModal = 'levelup';
-      state.modalGuard = 0.32;
-      return;
-    }
-  }
-
+  openPendingChoice(state);
   if (state.battleModal !== 'none') return;
 
   // Playtest 限时快速完赛钩子（仅当外部传入 duration > 0 时生效）
@@ -1636,9 +1696,28 @@ export function updateSimulation(
     }
   }
 
-  const dt = rawDt * state.speedMult;
-  state.elapsed += dt;
   const holdPrep = updateGuide(state, rawDt);
+  state.stepDebt += rawDt * state.speedMult;
+  while (state.stepDebt > SIM_STEP - 1e-6) {
+    state.stepDebt -= SIM_STEP;
+    stepCombat(state, SIM_STEP, L, holdPrep, emitPhase);
+    openPendingChoice(state);
+    // A window, the end of the match or a boss kill freezes combat at once
+    if (state.phase !== 'playing' || state.battleModal !== 'none' || state.hitStop > 0) {
+      state.stepDebt = 0;
+      break;
+    }
+  }
+}
+
+function stepCombat(
+  state: RuntimeState,
+  dt: number,
+  L: LayoutMetrics,
+  holdPrep: boolean,
+  emitPhase?: () => void,
+): void {
+  state.elapsed += dt;
 
   // 1. 波次备战与刷怪队列
   if (state.subPhase === 'prep') {
@@ -1647,7 +1726,11 @@ export function updateSimulation(
       beginWaveCombat(state, false, L);
     }
   } else {
+    const calm = getWaveRage(state) === 1;
     state.spawnClock += dt;
+    if (calm && getWaveRage(state) > 1 && state.enemies.length > 0) {
+      showToast(state, '敌军久攻不下，攻击越来越猛！');
+    }
     while (
       state.spawnQueue.length > 0 &&
       state.spawnQueue[0].delay <= state.spawnClock &&
@@ -1693,7 +1776,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
 
   if (!state.drag || state.drag.kind !== 'hero') {
     const targetX = L.laneCenters[hero.lane];
-    const moveSpeed = hasEquip(state, 'fengyu_boots') ? 960 : 540;
+    const moveSpeed = hasEquip(state, 'fengyu_boots') ? 1080 : 540;
     const dx = targetX - hero.x;
     if (Math.abs(dx) <= moveSpeed * dt) hero.x = targetX;
     else hero.x += Math.sign(dx) * moveSpeed * dt;
@@ -1730,12 +1813,14 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
   if (regenPct > 0 && hero.hp < hero.maxHp) {
     hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * regenPct * dt);
   }
+  // The blood oath follows the current life, not the life at the last level-up
+  if (getCardStack(state, 'sh_9') > 0) hero.atk = computeHeroAtk(state);
 
   // 方士大招九霄天雷阵持续落雷
   if (hero.ultActiveTimer > 0) {
     hero.ultActiveTimer -= dt;
     hero.ultTickTimer -= dt;
-    const interval = hero.promotion === 'leifa' ? 0.24 : 0.44;
+    const interval = hero.promotion === 'leifa' ? 0.22 : 0.44;
     if (hero.ultTickTimer <= 0) {
       hero.ultTickTimer = interval;
       const codex = getCodexBonus(state);
@@ -1781,7 +1866,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
         (hero.promotion === 'zhuifeng' ? 0.25 : 0) +
         getCardStack(state, 'rg_2') * 0.16 +
         (hasEquip(state, 'longlin_blade') ? 0.18 : 0);
-      const isCrit = Math.random() < crit;
+      const isCrit = random(state) < crit;
       if (isCrit) {
         dmg *= 1.75 + (hero.promotion === 'zhuifeng' ? 0.55 : 0) + getCardStack(state, 'rg_2') * 0.35;
       }
@@ -1820,14 +1905,12 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
   if (hero.atkCooldown > 0 || state.enemies.length === 0) return;
 
   const def = HEROES[hero.id];
-  const canAir = def.canHitAir || hero.promotion === 'liedi';
 
   // 寻找射程内最优目标（同车道优先，精英/靠近城门优先）
   let bestTarget: EnemyUnit | null = null;
   let bestScore = -1e9;
   for (const e of state.enemies) {
     if (e.hp <= 0) continue;
-    if (e.isFlying && !canAir) continue;
     if (hero.id === 'shield' && hero.promotion !== 'liedi' && e.lane !== hero.lane) continue;
     const dist = Math.hypot(e.x - hero.x, e.y - hero.y);
     const maxR = hero.promotion === 'liedi' ? 148 : def.range;
@@ -1858,15 +1941,15 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
 
   if (hero.id === 'shield') {
     const radius =
-      (hero.promotion === 'liedi' ? 132 : 76) * (1 + getCardStack(state, 'sh_3') * 0.4);
+      (hero.promotion === 'liedi' ? 120 : 76) * (1 + getCardStack(state, 'sh_3') * 0.4);
     const baseDmg = hero.atk * (1 + getCardStack(state, 'sh_3') * 0.25);
-    const isCrit = Math.random() < critRate;
+    const isCrit = random(state) < critRate;
     const finalDmg = Math.round(baseDmg * (isCrit ? critMult : 1));
-    const stun = hero.promotion === 'liedi' && hero.shotCount % 3 === 0 ? 1.0 : 0;
+    const stun = hero.promotion === 'liedi' && hero.shotCount % 4 === 0 ? 0.6 : 0;
 
     let hitCnt = 0;
     for (const e of state.enemies) {
-      if (e.hp <= 0 || (e.isFlying && !canAir)) continue;
+      if (e.hp <= 0) continue;
       if (Math.hypot(e.x - hero.x, e.y - hero.y) <= radius) {
         applyDamageToEnemy(state, e, finalDmg, 'physical', L, true, isCrit);
         if (stun > 0) e.stunTimer = Math.max(e.stunTimer, stun);
@@ -1875,7 +1958,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
           e.vulnBonus = Math.max(e.vulnBonus, 0.2);
         }
         hitCnt++;
-        if (hero.promotion !== 'liedi' && hitCnt >= 4) break;
+        if (hero.promotion === null && hitCnt >= 4) break;
       }
     }
     if (hero.promotion === 'mingwang' && hitCnt > 0) {
@@ -1899,7 +1982,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
 
   if (hero.id === 'ranger') {
     const arrowCount = (hero.promotion === 'zhuifeng' ? 3 : 2) + getCardStack(state, 'rg_3');
-    const isCrit = Math.random() < critRate;
+    const isCrit = random(state) < critRate;
     const perDmg = Math.round(hero.atk * 0.65 * (isCrit ? critMult : 1));
     const pierce =
       (getCardStack(state, 'rg_7') > 0 ? 1 : 0) +
@@ -1934,7 +2017,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
 
   // 玄雷方士普攻：雷法真人射出金雷八卦珠触发闪电链；冰魄术士射出青玉冰晶梭；常态发射朱砂灵符球
   const isStarBlast = getCardStack(state, 'mg_9') > 0 && hero.shotCount % 4 === 0;
-  const isCrit = Math.random() < critRate;
+  const isCrit = random(state) < critRate;
   const spellDmg = Math.round(
     hero.atk *
       (1 + getCardStack(state, 'mg_1') * 0.22) *
@@ -1958,7 +2041,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
       kind: 'thunder_orb',
       star: 3,
       spinSpeed: 8,
-      chainBounces: 4,
+      chainBounces: 6,
       applyVuln: 0.25,
       fromHero: true,
       crit: isCrit,
@@ -1977,7 +2060,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
       color: hero.promotion === 'bingpo' ? PALETTE.frostJade : PALETTE.coral,
       kind: hero.promotion === 'bingpo' ? 'ice' : 'talisman',
       star: hero.promotion || isStarBlast ? 3 : 2,
-      applyFreezeChance: hero.promotion === 'bingpo' ? 0.28 : 0,
+      applyFreezeChance: hero.promotion === 'bingpo' ? 0.08 : 0,
       applyVuln: getCardStack(state, 'mg_4') > 0 ? 0.22 : 0,
       fromHero: true,
       crit: isCrit,
@@ -1985,7 +2068,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
   }
 
   // 引雷入体额外落雷
-  if (getCardStack(state, 'mg_2') > 0 && Math.random() < 0.35 * getCardStack(state, 'mg_2')) {
+  if (getCardStack(state, 'mg_2') > 0 && random(state) < 0.35 * getCardStack(state, 'mg_2')) {
     applyDamageToEnemy(state, bestTarget, Math.round(hero.atk * 0.9), 'magic', L, true);
     state.arcs.push({
       points: [
@@ -2010,7 +2093,7 @@ function applyDamageToHero(
   const hero = state.hero;
   if (hero.respawnTimer > 0) return;
 
-  if (hero.id === 'ranger' && getCardStack(state, 'rg_9') > 0 && Math.random() < 0.28) {
+  if (hero.id === 'ranger' && getCardStack(state, 'rg_9') > 0 && random(state) < 0.28) {
     addFloater(state, hero.x, hero.y - 18, '闪避', PALETTE.mintForest, 11);
     return;
   }
@@ -2039,7 +2122,9 @@ function applyDamageToHero(
       damageChallengeBoss(state, reflectDmg, L);
     } else {
       for (const e of state.enemies) {
-        if (e.lane === hero.lane && Math.abs(e.y - hero.y) < 70) {
+        // The shockwave of 不动明王 crosses into the other lanes
+        const inReach = hero.promotion === 'mingwang' || e.lane === hero.lane;
+        if (inReach && Math.abs(e.y - hero.y) < 70) {
           applyDamageToEnemy(state, e, reflectDmg, 'true', L, true);
         }
       }
@@ -2125,7 +2210,10 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
   const magicTalent = 1 + getTalentLevel(state, 't_magic') * 0.08;
   const barracksTalent = 1 + getTalentLevel(state, 't_barracks') * 0.12;
   const globalDmgMult =
-    (1 + getCardStack(state, 'cm_1') * 0.2) * (1 + getCardStack(state, 'tm_atk') * 0.12);
+    (1 + getCardStack(state, 'cm_1') * 0.2) *
+    (1 + getCardStack(state, 'tm_atk') * 0.12) *
+    (1 + state.refineLevel * REFINE_BONUS) *
+    (1 + HEROES[state.hero.id].towerBonus + (getPromotion(state)?.towerBonus || 0));
   const globalSpdBonus =
     codex.towerSpdPct +
     getCardStack(state, 'cm_2') * 0.16 +
@@ -2247,7 +2335,7 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
 
     if (t.id === 'thunder') {
       const bounces = def.chainCount + (t.star >= 3 ? 2 : 0);
-      const vuln = t.star >= 3 ? 0.15 : getCardStack(state, 'mg_4') > 0 ? 0.22 : 0;
+      const vuln = getCardStack(state, 'mg_4') > 0 ? 0.22 : t.star >= 3 ? 0.15 : 0;
       spawnProjectile(state, {
         x: slot.cx,
         y: slot.cy - 10,
@@ -2286,6 +2374,7 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
         color: heavyShot ? PALETTE.gold : PALETTE.woodDark,
         kind: 'arrow',
         star: heavyShot ? Math.max(3, t.star) : t.star,
+        shieldBreak: heavyShot ? 2 : 1,
         fromHero: false,
       });
       sfx.play('shoot');
@@ -2550,8 +2639,8 @@ function applyProjectileEffects(
 ): void {
   if (p.kind === 'ice') {
     e.slowTimer = Math.max(e.slowTimer, 2.5);
-    e.slowFactor = Math.max(e.slowFactor, 0.34);
-    if (p.applyFreezeChance > 0 && Math.random() < p.applyFreezeChance) {
+    e.slowFactor = Math.max(e.slowFactor, p.fromHero ? 0.38 : 0.34);
+    if (p.applyFreezeChance > 0 && random(state) < p.applyFreezeChance) {
       e.freezeTimer = Math.max(e.freezeTimer, 1.1);
     }
   }
@@ -2567,7 +2656,22 @@ function applyProjectileEffects(
     e.vulnTimer = Math.max(e.vulnTimer, 4.5);
     e.vulnBonus = Math.max(e.vulnBonus, p.applyVuln);
   }
-  applyDamageToEnemy(state, e, p.damage, p.damageType, L, p.fromHero, p.crit);
+  applyDamageToEnemy(state, e, p.damage, p.damageType, L, p.fromHero, p.crit, p.shieldBreak);
+}
+
+/**
+ * This long after its start a wave turns desperate: healers stop, and the attack of everyone left
+ * grows by RAGE_PER_S each second while stuns, frost and slows wear off sooner by the same factor.
+ * Without it a tough hero or constant stuns can hold a wave forever.
+ */
+const RAGE_AFTER_S = 45;
+const RAGE_PER_S = 0.05;
+/** Waves beyond the regular 15 have far more life, so their rage must rise faster. */
+const ENDLESS_RAGE_PER_S = 0.12;
+
+function getWaveRage(state: RuntimeState): number {
+  const perSecond = state.wave > 15 ? ENDLESS_RAGE_PER_S : RAGE_PER_S;
+  return 1 + Math.max(0, state.spawnClock - RAGE_AFTER_S) * perSecond;
 }
 
 function updateEnemies(
@@ -2579,6 +2683,7 @@ function updateEnemies(
   const hero = state.hero;
   const heroCanBlock = !hero.inChallenge && hero.respawnTimer <= 0;
   const heroBlockCap = getHeroBlockCap(state);
+  const rage = getWaveRage(state);
   let currentHeroBlocked = 0;
   for (const e of state.enemies) {
     if (e.blockedByHero) currentHeroBlocked++;
@@ -2616,10 +2721,10 @@ function updateEnemies(
     }
 
     // 治疗者词缀脉冲（切换举杖施法攻击帧）
-    if (e.affixes.includes('healer') && e.poisonStacks === 0) {
+    if (e.affixes.includes('healer') && e.poisonStacks === 0 && rage === 1) {
       e.healCooldown -= dt;
       if (e.healCooldown <= 0) {
-        e.healCooldown = 2.1;
+        e.healCooldown = 2.0;
         e.attackAnimTimer = 0.42;
         for (const ally of state.enemies) {
           if (ally.hp > 0 && ally.hp < ally.maxHp && Math.hypot(ally.x - e.x, ally.y - e.y) <= 85) {
@@ -2634,12 +2739,12 @@ function updateEnemies(
     // 冰封与眩晕硬控
     if (e.freezeTimer > 0) {
       e.isMoving = false;
-      e.freezeTimer = Math.max(0, e.freezeTimer - dt);
+      e.freezeTimer = Math.max(0, e.freezeTimer - dt * rage);
       continue;
     }
     if (e.stunTimer > 0) {
       e.isMoving = false;
-      e.stunTimer = Math.max(0, e.stunTimer - dt);
+      e.stunTimer = Math.max(0, e.stunTimer - dt * rage);
       continue;
     }
 
@@ -2672,7 +2777,7 @@ function updateEnemies(
         e.atkCooldown = 1.05;
         e.attackAnimTimer = 0.36;
         const dmgMult = hasEquipSet(state, 'zhenyue') ? 0.7 : 1.0;
-        blockingSoldier.hp -= Math.max(1, Math.round(e.atk * dmgMult));
+        blockingSoldier.hp -= Math.max(1, Math.round(e.atk * rage * dmgMult));
         blockingSoldier.hurtFlash = 0.14;
       }
       continue;
@@ -2704,7 +2809,7 @@ function updateEnemies(
           PALETTE.coral,
           0.18,
         );
-        applyDamageToHero(state, e.atk, L, false);
+        applyDamageToHero(state, e.atk * rage, L, false);
       }
       continue;
     }
@@ -2724,7 +2829,7 @@ function updateEnemies(
       moveSlow = Math.max(moveSlow, 0.3);
     }
 
-    const effSpeed = e.speed * (1 - Math.min(0.75, moveSlow));
+    const effSpeed = e.speed * (1 - Math.min(0.75, moveSlow) / rage);
     const prevStep = Math.floor(e.walkPhase);
     e.isMoving = true;
     e.walkPhase += dt * (4.6 + effSpeed * 0.095);
@@ -2761,10 +2866,14 @@ function updateEnemies(
 
 function damageCityGate(
   state: RuntimeState,
-  dmg: number,
+  baseDmg: number,
   L: LayoutMetrics,
   emitPhase?: () => void,
 ): void {
+  const dmg = Math.max(
+    1,
+    Math.round(baseDmg * getMatchDifficulty(state).gateMult * getFrenzy(state.wave).atk),
+  );
   state.gateHp = Math.max(0, state.gateHp - dmg);
   state.shake = 0.22;
   sfx.play('gateHurt');

@@ -14,7 +14,7 @@ export const AFFIXES: Record<AffixId, AffixDef> = {
     name: '飞行',
     shortTag: '空',
     color: PALETTE.frostJade,
-    desc: '低空掠阵，地面近战与石炮无法命中，可直接飞越城前阻挡',
+    desc: '低空掠阵，石炮与兵营卫兵无法命中，可直接飞越城前阻挡',
   },
   magic_immune: {
     id: 'magic_immune',
@@ -58,9 +58,11 @@ export const DIFFICULTIES: DifficultyDef[] = [
     level: 1,
     name: '难1·初守剑门',
     subtitle: '新手友好 · 前3波纯教学，第5波首见精英',
-    hpMult: 1.0,
-    atkMult: 1.0,
-    speedMult: 1.0,
+    hpMult: 1.6,
+    hpGrowth: 0.28,
+    atkMult: 1.2,
+    speedMult: 1.12,
+    gateMult: 1.5,
     rewardMult: 1.0,
     unlockedAffixes: ['fast', 'shield'],
     introNote: '词缀：疾行 / 护盾',
@@ -69,10 +71,12 @@ export const DIFFICULTIES: DifficultyDef[] = [
     level: 2,
     name: '难2·飞鸢掠峡',
     subtitle: '引入飞行与分裂怪，考验防空与AOE配置',
-    hpMult: 1.38,
-    atkMult: 1.2,
-    speedMult: 1.05,
-    rewardMult: 1.35,
+    hpMult: 2.6,
+    hpGrowth: 0.44,
+    atkMult: 1.35,
+    speedMult: 1.23,
+    gateMult: 2.05,
+    rewardMult: 1.2,
     unlockedAffixes: ['fast', 'shield', 'flying', 'split'],
     introNote: '新增词缀：飞行 / 分裂',
   },
@@ -80,10 +84,12 @@ export const DIFFICULTIES: DifficultyDef[] = [
     level: 3,
     name: '难3·重甲迷阵',
     subtitle: '引入物免铁卫，需物理与法术混合布阵',
-    hpMult: 1.82,
-    atkMult: 1.4,
-    speedMult: 1.08,
-    rewardMult: 1.75,
+    hpMult: 2.5,
+    hpGrowth: 0.48,
+    atkMult: 1.5,
+    speedMult: 1.31,
+    gateMult: 2.5,
+    rewardMult: 1.4,
     unlockedAffixes: ['fast', 'shield', 'flying', 'split', 'phys_immune'],
     introNote: '新增词缀：物免',
   },
@@ -91,10 +97,12 @@ export const DIFFICULTIES: DifficultyDef[] = [
     level: 4,
     name: '难4·破法魔潮',
     subtitle: '引入魔免魔像，考验多系塔位协同',
-    hpMult: 2.35,
+    hpMult: 2.4,
+    hpGrowth: 0.52,
     atkMult: 1.65,
-    speedMult: 1.12,
-    rewardMult: 2.2,
+    speedMult: 1.39,
+    gateMult: 2.95,
+    rewardMult: 1.6,
     unlockedAffixes: ['fast', 'shield', 'flying', 'split', 'phys_immune', 'magic_immune'],
     introNote: '新增词缀：魔免',
   },
@@ -102,14 +110,30 @@ export const DIFFICULTIES: DifficultyDef[] = [
     level: 5,
     name: '难5·九幽决战',
     subtitle: '全词缀解锁 + 随军巫医回血，需毒鼎禁疗与挑战神装',
-    hpMult: 3.05,
-    atkMult: 1.95,
-    speedMult: 1.15,
-    rewardMult: 2.8,
+    hpMult: 2.35,
+    hpGrowth: 0.55,
+    atkMult: 1.8,
+    speedMult: 1.47,
+    gateMult: 3.4,
+    rewardMult: 1.8,
     unlockedAffixes: ['fast', 'shield', 'flying', 'split', 'phys_immune', 'magic_immune', 'healer'],
     introNote: '全7大词缀齐出（含治疗巫医）',
   },
 ];
+
+/** Endless waves up to this one follow the normal curve; from the next one on enemies go berserk. */
+export const LAST_CALM_WAVE = 20;
+
+/** Extra strength of endless enemies; it compounds, so every run comes to an end. */
+export function getFrenzy(wave: number): { level: number; hp: number; atk: number; speed: number } {
+  const level = Math.max(0, wave - LAST_CALM_WAVE);
+  return {
+    level,
+    hp: Math.pow(1.12, level),
+    atk: 1 + level * 0.3,
+    speed: Math.min(1.8, 1 + level * 0.06),
+  };
+}
 
 export const CHALLENGE_BOSSES: ChallengeBossDef[] = [
   {
@@ -164,7 +188,7 @@ export const CHALLENGE_BOSSES: ChallengeBossDef[] = [
 
 /**
  * 构建 15 波标准波次 + 无尽模式动态生成波次
- * 严格遵循：前 3 波纯教学无词缀，第 5 / 10 波精英，第 15 波终极 BOSS，全流程 3.5~4.8 分钟
+ * 严格遵循：前 3 波纯教学无词缀，第 5 / 10 波精英，第 15 波终极 BOSS，难1全流程 3~5 分钟，高难度 5~9 分钟
  */
 export function buildWaveDef(waveNum: number, difficultyLevel: number): WaveDef {
   const diff = DIFFICULTIES[Math.max(0, Math.min(DIFFICULTIES.length - 1, difficultyLevel - 1))];

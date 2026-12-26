@@ -1,14 +1,30 @@
 import { EQUIP_ORDER, EQUIP_SETS, EQUIPMENTS, MATERIAL_ORDER, MATERIALS } from '../config/equipments';
 import { HERO_ORDER, HEROES, SKILL_CARDS } from '../config/heroes';
 import { PALETTE } from '../config/palette';
-import { getDailyKey, hasDailyRewardLeft, PET_ORDER, PETS, TALENTS } from '../config/progression';
-import { TOWERS } from '../config/towers';
-import { AFFIXES, buildWaveDef, CHALLENGE_BOSSES, DIFFICULTIES } from '../config/waves';
 import {
+  canBuyPet,
+  canBuyTalent,
+  getDailyKey,
+  getPetUpgradeCost,
+  getTalentCost,
+  getWeekly,
+  hasDailyRewardLeft,
+  isWeeklyClaimable,
+  PET_MAX_LEVEL,
+  PET_ORDER,
+  PETS,
+  TALENTS,
+  WEEKLY_GOALS,
+} from '../config/progression';
+import { TOWERS } from '../config/towers';
+import { AFFIXES, buildWaveDef, CHALLENGE_BOSSES, DIFFICULTIES, getFrenzy } from '../config/waves';
+import {
+  canRefine,
   computeExpectedInterest,
   getAbandonMerit,
   getCraftableEquips,
   getCurrentSummonCost,
+  getRefineCost,
   getSellRefundRatio,
   hasEquip,
   hasEquipSet,
@@ -438,7 +454,7 @@ function renderTitleScreen(
   g.fillStyle = PALETTE.woodDark;
   g.textAlign = 'left';
   const descLine = state.endlessMode
-    ? `无尽模式 · 历史最高坚守：${state.save.bestEndlessWave} 波（全词缀轮转）`
+    ? `无尽模式 · 历史最高坚守：${state.save.bestEndlessWave} 波（20波后敌军逐波狂暴）`
     : `${activeDiff.name}：${activeDiff.introNote}（功勋×${activeDiff.rewardMult}）`;
   drawTextBlock(g, descLine, diffCard.x + 12, diffCard.y + 95, diffCard.w - 126, {
     weight: '600',
@@ -469,7 +485,9 @@ function renderTitleScreen(
     state.endlessMode ? '开启无尽守卫' : `挥师守关 · 难${state.save.selectedDiff}`,
     'start_match',
     {
-      subLabel: '单局3-5分钟 · 10级流派觉醒 · 挑战门爆神装',
+      subLabel: state.endlessMode
+        ? '单局约10-15分钟 · 冲击最高波次'
+        : '单局约5-8分钟 · 10级流派觉醒 · 挑战门爆神装',
       fill: PALETTE.coral,
       textColor: PALETTE.creamSoft,
       fontSize: 18,
@@ -481,9 +499,13 @@ function renderTitleScreen(
   const navY = Math.min(L.safeBottom - 56, startY + 74);
   const navItems: Array<{ id: RuntimeState['titleModal']; label: string; dot?: boolean }> = [
     { id: 'heroes', label: '点将台', dot: state.save.merit >= 100 && state.save.unlockedHeroes.length < 3 },
-    { id: 'pets', label: '灵兽录', dot: state.save.merit >= 80 && state.save.unlockedPets.length < 3 },
-    { id: 'talents', label: '天工树', dot: state.save.merit >= 35 },
-    { id: 'codex', label: '图鉴悬赏', dot: hasDailyRewardLeft(state.save) },
+    { id: 'pets', label: '灵兽录', dot: canBuyPet(state.save) },
+    { id: 'talents', label: '天工树', dot: canBuyTalent(state.save) },
+    {
+      id: 'codex',
+      label: '图鉴悬赏',
+      dot: hasDailyRewardLeft(state.save) || WEEKLY_GOALS.some((goal) => isWeeklyClaimable(state.save, goal)),
+    },
   ];
   const navW = (L.W - 36 - 18) / 4;
   navItems.forEach((item, idx) => {
@@ -531,7 +553,7 @@ function renderTitleModal(
     heroes: '点将台 · 三大英雄与觉醒流派',
     pets: '灵兽录 · 随身光环养成',
     talents: '天工树 · 12节点永久加成',
-    codex: '兵符图鉴与每日悬赏',
+    codex: '兵符图鉴与悬赏',
   };
   g.fillStyle = PALETTE.ink;
   g.textAlign = 'left';
@@ -658,7 +680,7 @@ function renderTitleModal(
       const unlocked = state.save.unlockedPets.includes(pid);
       const selected = state.save.selectedPet === pid;
       const lv = state.save.petLevels[pid] || 1;
-      const upCost = lv * 55;
+      const upCost = getPetUpgradeCost(lv);
       const row: Rect = { x: card.x + 10, y: card.y + 52 + idx * 148, w: card.w - 20, h: 136 };
       drawToyCard(g, row, selected ? PALETTE.goldSoft : PALETTE.creamSoft, PALETTE.wood, 10, 2);
 
@@ -703,13 +725,13 @@ function renderTitleModal(
           g,
           hits,
           { x: row.x + 188, y: row.y + 86, w: 136, h: 40 },
-          lv >= 5 ? '已满级' : `升至Lv.${lv + 1} (${upCost}功勋)`,
+          lv >= PET_MAX_LEVEL ? '已满级' : `升至Lv.${lv + 1} (${upCost}功勋)`,
           'upgrade_pet',
           {
             payload: pid,
             fill: PALETTE.gold,
             textColor: PALETTE.ink,
-            disabled: lv >= 5 || state.save.merit < upCost,
+            disabled: lv >= PET_MAX_LEVEL || state.save.merit < upCost,
             fontSize: 11,
           },
         );
@@ -737,7 +759,7 @@ function renderTitleModal(
         h: cellH,
       };
       const lv = state.save.talents[t.id] || 0;
-      const cost = t.baseCost + lv * t.costStep;
+      const cost = getTalentCost(t, lv);
       const maxed = lv >= t.maxLevel;
       drawToyCard(g, box, lv > 0 ? PALETTE.goldSoft : PALETTE.creamSoft, PALETTE.wood, 8, 1);
 
@@ -808,12 +830,12 @@ function renderTitleModal(
 
   // 每日军资悬赏（IAA留口，无体力墙）
   const dailyY = card.y + 312;
-  const dailyBox: Rect = { x: card.x + 10, y: dailyY, w: card.w - 20, h: 124 };
+  const dailyBox: Rect = { x: card.x + 10, y: dailyY, w: card.w - 20, h: 84 };
   drawToyCard(g, dailyBox, PALETTE.creamSoft, PALETTE.wood, 10, 2);
   g.fillStyle = PALETTE.ink;
   g.textAlign = 'left';
   fitFont(g, '每日守关军资补给（无体力限制 · 随时畅玩）', 12.5, dailyBox.w - 24, 'bold');
-  g.fillText('每日守关军资补给（无体力限制 · 随时畅玩）', dailyBox.x + 12, dailyBox.y + 22);
+  g.fillText('每日守关军资补给（无体力限制 · 随时畅玩）', dailyBox.x + 12, dailyBox.y + 16);
 
   const today = getDailyKey();
   const claimedFree = state.save.dailyClaims.free === today;
@@ -822,7 +844,7 @@ function renderTitleModal(
   drawToyButton(
     g,
     hits,
-    { x: dailyBox.x + 12, y: dailyBox.y + 48, w: (dailyBox.w - 32) * 0.48, h: 56 },
+    { x: dailyBox.x + 12, y: dailyBox.y + 30, w: (dailyBox.w - 32) * 0.48, h: 46 },
     claimedFree ? '今日已签到' : '每日签到 +40功勋',
     'claim_daily_free',
     {
@@ -837,9 +859,9 @@ function renderTitleModal(
     hits,
     {
       x: dailyBox.x + 20 + (dailyBox.w - 32) * 0.48,
-      y: dailyBox.y + 48,
+      y: dailyBox.y + 30,
       w: (dailyBox.w - 32) * 0.52,
-      h: 56,
+      h: 46,
     },
     claimedAd ? '今日补给已领' : '军资大礼 +90功勋',
     'claim_daily_ad',
@@ -850,6 +872,63 @@ function renderTitleModal(
       fontSize: 12,
     },
   );
+
+  drawWeeklyGoals(g, state, hits, { x: dailyBox.x, y: dailyBox.y + dailyBox.h + 6, w: dailyBox.w, h: 146 });
+}
+
+function drawWeeklyGoals(
+  g: CanvasRenderingContext2D,
+  state: RuntimeState,
+  hits: UiActionTarget[],
+  box: Rect,
+): void {
+  drawToyCard(g, box, PALETTE.creamSoft, PALETTE.wood, 10, 2);
+  g.fillStyle = PALETTE.ink;
+  g.textAlign = 'left';
+  const heading = '本周目标（每周一零点刷新）';
+  fitFont(g, heading, 12.5, box.w - 24, 'bold');
+  g.fillText(heading, box.x + 12, box.y + 15);
+
+  const week = getWeekly(state.save);
+  const btnW = 104;
+  const barW = box.w - btnW - 34;
+  WEEKLY_GOALS.forEach((goal, i) => {
+    const y = box.y + 28 + i * 39;
+    const done = Math.min(goal.target, week.progress[goal.id] || 0);
+    const claimed = week.claimed.includes(goal.id);
+    const ready = isWeeklyClaimable(state.save, goal);
+
+    g.fillStyle = PALETTE.ink;
+    g.textAlign = 'left';
+    const label = `${goal.name}（${done}/${goal.target}）`;
+    fitFont(g, label, 12, barW, '600');
+    g.fillText(label, box.x + 12, y + 11);
+
+    g.fillStyle = PALETTE.slateLight;
+    roundRectPath(g, box.x + 12, y + 22, barW, 7, 3.5);
+    g.fill();
+    if (done > 0) {
+      g.fillStyle = PALETTE.mintForest;
+      roundRectPath(g, box.x + 12, y + 22, Math.max(7, (barW * done) / goal.target), 7, 3.5);
+      g.fill();
+    }
+
+    drawToyButton(
+      g,
+      hits,
+      { x: box.x + box.w - btnW - 10, y, w: btnW, h: 34 },
+      claimed ? '已领取' : `${ready ? '领取 ' : ''}+${goal.reward}功勋`,
+      'claim_weekly',
+      {
+        payload: goal.id,
+        fill: ready ? PALETTE.coral : PALETTE.canvas,
+        textColor: ready ? PALETTE.creamSoft : PALETTE.ink,
+        disabled: !ready,
+        fontSize: 12,
+        badgeDot: ready,
+      },
+    );
+  });
 }
 
 function renderBattleScreen(
@@ -907,7 +986,12 @@ function renderBattleScreen(
   g.fillStyle = PALETTE.ink;
   g.textAlign = 'left';
   g.textBaseline = 'middle';
-  const waveText = state.endlessMode ? `无尽 ${state.wave}波` : `波次 ${state.wave}/${state.rules.maxWaves}`;
+  const frenzy = getFrenzy(state.wave).level;
+  const waveText = !state.endlessMode
+    ? `波次 ${state.wave}/${state.rules.maxWaves}`
+    : frenzy > 0
+      ? `${state.wave}波·狂暴${frenzy}`
+      : `无尽 ${state.wave}波`;
   fitFont(g, waveText, 12.5, 86, 'bold');
   g.fillText(waveText, hudCard.x + 10, hudCard.y + 15);
 
@@ -1583,6 +1667,14 @@ function renderForgeCabin(
       fill: PALETTE.coral,
       fontSize: 11,
       badgeDot: true,
+      radius: 7,
+    });
+  } else if (canRefine(state)) {
+    const cost = getRefineCost(state);
+    drawToyButton(g, hits, L.btnForgeCraft, `精锻塔 ${cost}金`, 'refine_towers', {
+      fill: state.gold >= cost ? PALETTE.gold : PALETTE.canvas,
+      textColor: state.gold >= cost ? PALETTE.ink : PALETTE.inkSoft,
+      fontSize: 11,
       radius: 7,
     });
   } else {

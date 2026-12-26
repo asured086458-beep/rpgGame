@@ -4,7 +4,16 @@ import { music } from './audio/music';
 import { sfx } from './audio/sfx';
 import { SongId } from './audio/songs';
 import { HEROES } from './config/heroes';
-import { getDailyKey, persistSaveData, PETS, TALENTS } from './config/progression';
+import {
+  claimWeeklyGoal,
+  getDailyKey,
+  getPetUpgradeCost,
+  getTalentCost,
+  persistSaveData,
+  PET_MAX_LEVEL,
+  PETS,
+  TALENTS,
+} from './config/progression';
 import {
   abandonMatch,
   askAbandonMatch,
@@ -19,6 +28,7 @@ import {
   endRewardAd,
   mergeOrSwapTowers,
   openBattleModal,
+  refineTowers,
   resolveGameRules,
   retreatFromChallenge,
   reviveCityGateByAd,
@@ -26,6 +36,7 @@ import {
   runAutoplayStep,
   sellTower,
   showToast,
+  SIM_STEP,
   startChallengeDuel,
   startNewMatch,
   summonRandomTower,
@@ -39,7 +50,7 @@ import { computeLayoutMetrics, createEmptyLayout, pickHitTarget, pointInRect } f
 import { RuntimeState } from './core/state';
 import { drawCharacterSlot } from './render/characters';
 import { renderFullGame, UiActionTarget } from './render/ui';
-import { EquipId, HeroId, PetId, PromotionId } from './types';
+import { EquipId, HeroId, PetId, PromotionId, WeeklyGoalId } from './types';
 
 interface HostGameGlobal {
   title?: string;
@@ -386,8 +397,8 @@ const AD_STUCK_MS = 8000;
       case 'upgrade_pet': {
         const pid = payload as PetId;
         const lv = state.save.petLevels[pid] || 1;
-        const cost = lv * 55;
-        if (lv < 5 && state.save.merit >= cost) {
+        const cost = getPetUpgradeCost(lv);
+        if (lv < PET_MAX_LEVEL && state.save.merit >= cost) {
           state.save.merit -= cost;
           state.save.petLevels[pid] = lv + 1;
           persistSaveData(state.save);
@@ -399,7 +410,7 @@ const AD_STUCK_MS = 8000;
         const tDef = TALENTS.find((t) => t.id === payload);
         if (!tDef) break;
         const lv = state.save.talents[tDef.id] || 0;
-        const cost = tDef.baseCost + lv * tDef.costStep;
+        const cost = getTalentCost(tDef, lv);
         if (lv < tDef.maxLevel && state.save.merit >= cost) {
           state.save.merit -= cost;
           state.save.talents[tDef.id] = lv + 1;
@@ -432,8 +443,20 @@ const AD_STUCK_MS = 8000;
         }
         break;
       }
+      case 'claim_weekly': {
+        const paid = claimWeeklyGoal(state.save, payload as WeeklyGoalId);
+        if (paid > 0) {
+          persistSaveData(state.save);
+          sfx.play('promote');
+          showToast(state, `本周目标达成：功勋 +${paid}！`);
+        }
+        break;
+      }
       case 'summon_tower':
         summonRandomTower(state, L, false);
+        break;
+      case 'refine_towers':
+        refineTowers(state, L);
         break;
       case 'free_summon_ad':
         if (state.freeSummonCooldownWaves <= 0) {
@@ -809,12 +832,22 @@ const AD_STUCK_MS = 8000;
 
   // 9. 60 FPS 动画主循环
   let lastMs = 0;
+
+  /**
+   * Frame timestamps jitter around multiples of the 60 Hz step. Rounding small deviations keeps
+   * one step per frame; otherwise some frames would run no step and the next one two.
+   */
+  function smoothFrameTime(dt: number): number {
+    const steps = Math.round(dt / SIM_STEP);
+    return steps > 0 && Math.abs(dt - steps * SIM_STEP) < 0.002 ? steps * SIM_STEP : dt;
+  }
+
   function loop(nowMs: number): void {
     requestAnimationFrame(loop);
     if (!lastMs) lastMs = nowMs;
     const rawDt = (nowMs - lastMs) / 1000;
     lastMs = nowMs;
-    const dt = Number.isFinite(rawDt) ? Math.min(0.05, Math.max(0.001, rawDt)) : 1 / 60;
+    const dt = Number.isFinite(rawDt) ? smoothFrameTime(Math.min(0.05, Math.max(0.001, rawDt))) : 1 / 60;
 
     if (rawDt > 0.004 && rawDt < 0.05) {
       const inst = Math.min(60, 1 / rawDt);

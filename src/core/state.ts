@@ -133,6 +133,8 @@ export interface Projectile {
   applyPoisonStacks: number;
   applyStun: number;
   applyVuln: number;
+  /** How much faster this hit wears down enemy shields; 1 for ordinary hits. */
+  shieldBreak: number;
   fromHero: boolean;
   crit: boolean;
 }
@@ -269,6 +271,7 @@ export interface SpawnQueueItem {
   archetype: EnemyUnit['archetype'];
   affixes: AffixId[];
   hpMult: number;
+  atkMult: number;
   speedMult: number;
 }
 
@@ -303,12 +306,18 @@ export interface RuntimeState {
   battleModal: BattleModal;
   modalGuard: number;
   restartGuard: number;
+  /** Refining is locked this long after crafting, whose button it takes over. */
+  refineGuard: number;
   /** Start time (ms) of the rewarded ad being shown; null when no ad is active. */
   adStartedAt: number | null;
   speedMult: 1 | 2;
   endlessMode: boolean;
   trialHeroId: HeroId | null;
   fps: number;
+  /** Current value of the match's random generator (see rng.ts). */
+  rng: number;
+  /** Combat time that passed on screen but was not simulated yet; less than one step. */
+  stepDebt: number;
   elapsed: number;
   matchTimer: number;
   shake: number;
@@ -324,6 +333,8 @@ export interface RuntimeState {
   gold: number;
   summonCount: number;
   freeSummonCooldownWaves: number;
+  /** Times the whole tower park was refined with spare gold in this match. */
+  refineLevel: number;
   gateHp: number;
   gateMaxHp: number;
   reviveUsed: boolean;

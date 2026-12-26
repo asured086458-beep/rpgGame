@@ -1,4 +1,12 @@
-import { PetDef, PetId, SaveData, TalentDef } from '../types';
+import {
+  PetDef,
+  PetId,
+  SaveData,
+  TalentDef,
+  WeeklyGoalDef,
+  WeeklyGoalId,
+  WeeklyProgress,
+} from '../types';
 import { PALETTE } from './palette';
 
 export const PET_ORDER: PetId[] = ['qilin', 'xuanwu', 'baihu'];
@@ -35,23 +43,52 @@ export const PETS: Record<PetId, PetDef> = {
  */
 export const TALENTS: TalentDef[] = [
   // 守备支
-  { id: 't_gold', branch: 'defense', name: '军资充盈', desc: '开局初始金币 +8 / 级', maxLevel: 3, baseCost: 30, costStep: 25 },
-  { id: 't_gate', branch: 'defense', name: '坚城铁壁', desc: '城门耐久上限 +12 / 级', maxLevel: 3, baseCost: 30, costStep: 25 },
-  { id: 't_interest', branch: 'defense', name: '蜀锦钱庄', desc: '每波利息封顶 +6 / 级', maxLevel: 3, baseCost: 40, costStep: 30 },
-  { id: 't_refund', branch: 'defense', name: '善贾精算', desc: '卖塔返还比例 +4% / 级', maxLevel: 3, baseCost: 45, costStep: 35 },
+  { id: 't_gold', branch: 'defense', name: '军资充盈', desc: '开局初始金币 +8 / 级', maxLevel: 3, baseCost: 30 },
+  { id: 't_gate', branch: 'defense', name: '坚城铁壁', desc: '城门耐久上限 +12 / 级', maxLevel: 3, baseCost: 30 },
+  { id: 't_interest', branch: 'defense', name: '蜀锦钱庄', desc: '每波利息封顶 +6 / 级', maxLevel: 3, baseCost: 40 },
+  { id: 't_refund', branch: 'defense', name: '善贾精算', desc: '卖塔返还比例 +4% / 级', maxLevel: 3, baseCost: 45 },
 
   // 兵工支
-  { id: 't_phys', branch: 'arsenal', name: '箭石精工', desc: '箭楼与石炮伤害 +8% / 级', maxLevel: 3, baseCost: 35, costStep: 30 },
-  { id: 't_magic', branch: 'arsenal', name: '奇门灵枢', desc: '冰塔/雷坛/毒鼎伤害 +8% / 级', maxLevel: 3, baseCost: 35, costStep: 30 },
-  { id: 't_barracks', branch: 'arsenal', name: '虎贲卫营', desc: '兵营卫兵生命与攻击 +12% / 级', maxLevel: 3, baseCost: 40, costStep: 30 },
-  { id: 't_lucky', branch: 'arsenal', name: '天工吉兆', desc: '召唤直接出 2★ 防御塔概率 +5% / 级', maxLevel: 3, baseCost: 55, costStep: 45 },
+  { id: 't_phys', branch: 'arsenal', name: '箭石精工', desc: '箭楼与石炮伤害 +8% / 级', maxLevel: 3, baseCost: 35 },
+  { id: 't_magic', branch: 'arsenal', name: '奇门灵枢', desc: '冰塔/雷坛/毒鼎伤害 +8% / 级', maxLevel: 3, baseCost: 35 },
+  { id: 't_barracks', branch: 'arsenal', name: '虎贲卫营', desc: '兵营卫兵生命与攻击 +12% / 级', maxLevel: 3, baseCost: 40 },
+  { id: 't_lucky', branch: 'arsenal', name: '天工吉兆', desc: '召唤直接出 2★ 防御塔概率 +5% / 级', maxLevel: 3, baseCost: 55 },
 
   // 将魂支
-  { id: 't_hero', branch: 'heroic', name: '将星砥砺', desc: '英雄生命与攻击 +8% / 级', maxLevel: 3, baseCost: 35, costStep: 30 },
-  { id: 't_exp', branch: 'heroic', name: '悟道神速', desc: '局内经验获取 +10% / 级', maxLevel: 3, baseCost: 40, costStep: 35 },
-  { id: 't_trial', branch: 'heroic', name: '试炼猎手', desc: '对挑战门BOSS伤害 +12% / 级', maxLevel: 3, baseCost: 45, costStep: 35 },
-  { id: 't_forge', branch: 'heroic', name: '洪炉赐宝', desc: '开局随机获赠锻造材料（满级必含稀有）', maxLevel: 2, baseCost: 65, costStep: 65 },
+  { id: 't_hero', branch: 'heroic', name: '将星砥砺', desc: '英雄生命与攻击 +8% / 级', maxLevel: 3, baseCost: 35 },
+  { id: 't_exp', branch: 'heroic', name: '悟道神速', desc: '局内经验获取 +10% / 级', maxLevel: 3, baseCost: 40 },
+  { id: 't_trial', branch: 'heroic', name: '试炼猎手', desc: '对挑战门BOSS伤害 +12% / 级', maxLevel: 3, baseCost: 45 },
+  { id: 't_forge', branch: 'heroic', name: '洪炉赐宝', desc: '开局随机获赠锻造材料（满级必含稀有）', maxLevel: 2, baseCost: 65 },
 ];
+
+/** Price of the next level relative to the first: a cheap start, then goals for many matches. */
+const TALENT_COST_FACTORS = [1, 11, 41];
+
+export function getTalentCost(talent: TalentDef, currentLevel: number): number {
+  const factor = TALENT_COST_FACTORS[Math.min(currentLevel, TALENT_COST_FACTORS.length - 1)];
+  return talent.baseCost * factor;
+}
+
+export const PET_MAX_LEVEL = 5;
+
+export function getPetUpgradeCost(currentLevel: number): number {
+  return 125 * currentLevel * currentLevel;
+}
+
+export function canBuyTalent(save: SaveData): boolean {
+  return TALENTS.some((t) => {
+    const lv = save.talents[t.id] || 0;
+    return lv < t.maxLevel && save.merit >= getTalentCost(t, lv);
+  });
+}
+
+export function canBuyPet(save: SaveData): boolean {
+  return PET_ORDER.some((id) =>
+    save.unlockedPets.includes(id)
+      ? save.petLevels[id] < PET_MAX_LEVEL && save.merit >= getPetUpgradeCost(save.petLevels[id])
+      : save.merit >= PETS[id].unlockCost,
+  );
+}
 
 export const SAVE_STORAGE_KEY = 'shudao_shouwei_save_v1';
 
@@ -66,6 +103,58 @@ export function getDailyKey(nowMs: number = Date.now()): string {
 export function hasDailyRewardLeft(save: SaveData, nowMs: number = Date.now()): boolean {
   const today = getDailyKey(nowMs);
   return save.dailyClaims.free !== today || save.dailyClaims.ad !== today;
+}
+
+export const WEEKLY_GOALS: WeeklyGoalDef[] = [
+  { id: 'win', name: '守关得胜 5 次', target: 5, reward: 200 },
+  { id: 'duel', name: '击败挑战门首领 15 个', target: 15, reward: 150 },
+  { id: 'craft', name: '锻造兵符 20 件', target: 20, reward: 150 },
+];
+
+/** Monday of the current week in Beijing time; weekly goals reset when it changes. */
+export function getWeekKey(nowMs: number = Date.now()): string {
+  const day = new Date(nowMs + BEIJING_OFFSET_MS);
+  const sinceMonday = (day.getUTCDay() + 6) % 7;
+  return getDailyKey(nowMs - sinceMonday * 24 * 60 * 60 * 1000);
+}
+
+/** This week's goals; an older week in the save counts as an empty one. */
+export function getWeekly(save: SaveData, nowMs: number = Date.now()): WeeklyProgress {
+  const key = getWeekKey(nowMs);
+  return save.weekly.key === key ? save.weekly : { key, progress: {}, claimed: [] };
+}
+
+export function addWeeklyProgress(save: SaveData, id: WeeklyGoalId, nowMs: number = Date.now()): void {
+  save.weekly = getWeekly(save, nowMs);
+  save.weekly.progress[id] = (save.weekly.progress[id] || 0) + 1;
+}
+
+export function isWeeklyClaimable(save: SaveData, goal: WeeklyGoalDef, nowMs: number = Date.now()): boolean {
+  const week = getWeekly(save, nowMs);
+  return !week.claimed.includes(goal.id) && (week.progress[goal.id] || 0) >= goal.target;
+}
+
+/** Pays a finished goal once; returns the merit paid, 0 if there was nothing to claim. */
+export function claimWeeklyGoal(save: SaveData, id: WeeklyGoalId, nowMs: number = Date.now()): number {
+  const goal = WEEKLY_GOALS.find((g) => g.id === id);
+  if (!goal || !isWeeklyClaimable(save, goal, nowMs)) return 0;
+  save.weekly.claimed.push(id);
+  save.merit += goal.reward;
+  return goal.reward;
+}
+
+function parseWeekly(raw: unknown): WeeklyProgress {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<WeeklyProgress>;
+  const progress: WeeklyProgress['progress'] = {};
+  for (const { id } of WEEKLY_GOALS) {
+    const n = Number(src.progress?.[id]);
+    if (n > 0) progress[id] = Math.floor(n);
+  }
+  return {
+    key: typeof src.key === 'string' ? src.key : '',
+    progress,
+    claimed: Array.isArray(src.claimed) ? src.claimed : [],
+  };
 }
 
 export function createDefaultSave(): SaveData {
@@ -85,6 +174,7 @@ export function createDefaultSave(): SaveData {
     talents: {},
     equipCodex: [],
     dailyClaims: {},
+    weekly: { key: '', progress: {}, claimed: [] },
   };
 }
 
@@ -124,6 +214,7 @@ export function loadSaveData(): SaveData {
         : def.unlockedPets,
       equipCodex: Array.isArray(parsed.equipCodex) ? parsed.equipCodex : [],
       dailyClaims: parsed.dailyClaims && typeof parsed.dailyClaims === 'object' ? parsed.dailyClaims : {},
+      weekly: parseWeekly(parsed.weekly),
     };
   } catch {
     return def;
