@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-25T14:14:18.187Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/tower_thunder/2026-12-25T14-14-18-186Z-my32ndqi-939fe8-tower_thunder.svg",
+  "spec": {
+    "file": "assets/tower_thunder.svg",
+    "label": "天雷法坛",
+    "size": [
+      192,
+      192
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "tower_thunder",
+    "file": "assets/tower_thunder.svg",
+    "source": "edited",
+    "appliedAt": "2026-12-25T13:53:18.012Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "fc4668a196610627ace4f1d947454e119f6d09ab4b5ab3749e73aef3c769f161"
+  }
+}

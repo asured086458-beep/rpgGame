@@ -1,0 +1,29 @@
+{
+  "number": 2,
+  "buildId": "dc8c26e95158",
+  "createdAt": "2026-12-25T13:53:18.009Z",
+  "note": "完成《蜀道守卫》全系统 TypeScript 模块化实现与 15 波平衡测试",
+  "title": "蜀道守卫",
+  "bytes": 224802,
+  "files": {
+    "game.js": "61a93d21878617fded77f7249cc1ef3bd49dd87ff7ebd12805b77c026d671d90",
+    "game.json": "52527e49d3fb2bc5be90c710842e5afd5d12f9c1a9a774e765f7dde85c554043",
+    "assets/ASSETS.json": "ac8705e6760bf7a20e40d850d9cb0ecf1a648f0f3c748bfbfb9d8e7a0b7ef8e5",
+    "assets/background.svg": "0ca3d0b1c52a2ec8887b0c36a8b1c6ec397bc79666ce431b9543a8882f0be6d0",
+    "assets/boss_final.svg": "ae3f90d6dc937bbceec748cc85036a64a44ef1d41f52fe0b1ac7a4f766103e9d",
+    "assets/boss_trial.svg": "8b993d58a56bbfee281ab389fccd938c530648074f2f6e1d667f5fc244a8a927",
+    "assets/enemy.svg": "13ea7eab8e55d672194a6fa59cc6298bb7f0a08c26b837262623a58cf9fb58f1",
+    "assets/enemy_grunt.svg": "c133109c06350aa1b6925849411e61e7b3a5ee0d92b5adb42280c5d3db8bfe1b",
+    "assets/hero.svg": "87d09de0112c9ec3e63d28445335136476f76db69954dfa48dc38838a4ba8306",
+    "assets/hero_mage.svg": "38f9eaf2a38c83493d7d799d6348bfce19c13eabe7f3acd78fc4cd13d5bf48a3",
+    "assets/hero_ranger.svg": "30ff4666a447b1cc3a1c3e79eead99cc064f26802b27182642187450622e0e55",
+    "assets/hero_shield.svg": "d7f02872fe43a0966cb32374ba5518a93150cce6e30b53cec4b6304831c0e6b2",
+    "assets/pickup.svg": "2b0fb8f03e700b0703645ea3b78a5ce0ae5068fe2aa9f7ca9cc40b88b3dd213d",
+    "assets/tower_arrow.svg": "fbabe4f9cf1ef53376e181d038db06a1a5a33947469855a587f366ca9eeed1cd",
+    "assets/tower_barracks.svg": "c48be334ad6c87cb12a9a6d022ef2f1cfaae39b7d7205206d6bad6b43ad1fa1f",
+    "assets/tower_cannon.svg": "74721ea46f5c3d4e62c10a033698b956a8a3b421c048fe3fa1367a1a35bd68c0",
+    "assets/tower_ice.svg": "7e34f1acffe09a5ee6248f79a0e308eb9836538c0850c4e6e5a2d681a73bf216",
+    "assets/tower_poison.svg": "f45ae5fce036b3672e8aabb8d89ba6d732f8cce396815761e18270bbd263ada3",
+    "assets/tower_thunder.svg": "fc4668a196610627ace4f1d947454e119f6d09ab4b5ab3749e73aef3c769f161"
+  }
+}

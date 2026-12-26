@@ -1,0 +1,19 @@
+{
+  "name": "shudao-shouwei",
+  "private": true,
+  "version": "1.0.0",
+  "description": "蜀道守卫 — 国风机关潮玩英雄防守塔防（TypeScript 模块化 + DSH Game Studio 微信小游戏单源版）",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "bundle": "esbuild src/index.ts --bundle --format=iife --target=es2019 --charset=utf8 --outfile=game.js",
+    "build": "npm run typecheck && npm run bundle && node scripts/package-game.mjs",
+    "assets": "node scripts/process-sprites.mjs",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "sharp": "^0.34.5",
+    "typescript": "^5.8.2",
+    "vitest": "^3.0.7"
+  }
+}

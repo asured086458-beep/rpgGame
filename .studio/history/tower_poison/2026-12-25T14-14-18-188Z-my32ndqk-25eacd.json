@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-25T14:14:18.188Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/tower_poison/2026-12-25T14-14-18-188Z-my32ndqk-25eacd-tower_poison.svg",
+  "spec": {
+    "file": "assets/tower_poison.svg",
+    "label": "瘴雾毒鼎",
+    "size": [
+      192,
+      192
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "tower_poison",
+    "file": "assets/tower_poison.svg",
+    "source": "edited",
+    "appliedAt": "2026-12-25T13:53:18.013Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "f45ae5fce036b3672e8aabb8d89ba6d732f8cce396815761e18270bbd263ada3"
+  }
+}

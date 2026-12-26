@@ -1,0 +1,96 @@
+{
+  "schema": 1,
+  "template": "collector",
+  "title": "蜀道守卫",
+  "orientation": "portrait",
+  "slots": {
+    "hero_shield": {
+      "file": "assets/hero_shield.png",
+      "label": "重甲盾卫",
+      "size": [224, 224],
+      "transparent": true
+    },
+    "hero_ranger": {
+      "file": "assets/hero_ranger.png",
+      "label": "追风游侠",
+      "size": [224, 224],
+      "transparent": true
+    },
+    "hero_mage": {
+      "file": "assets/hero_mage.png",
+      "label": "玄雷方士",
+      "size": [224, 224],
+      "transparent": true
+    },
+    "tower_arrow": {
+      "file": "assets/tower_arrow.png",
+      "label": "连弩箭楼",
+      "size": [192, 192],
+      "transparent": true
+    },
+    "tower_cannon": {
+      "file": "assets/tower_cannon.png",
+      "label": "轰天石炮",
+      "size": [192, 192],
+      "transparent": true
+    },
+    "tower_ice": {
+      "file": "assets/tower_ice.png",
+      "label": "玄冰奇塔",
+      "size": [192, 192],
+      "transparent": true
+    },
+    "tower_thunder": {
+      "file": "assets/tower_thunder.png",
+      "label": "天雷法坛",
+      "size": [192, 192],
+      "transparent": true
+    },
+    "tower_poison": {
+      "file": "assets/tower_poison.png",
+      "label": "瘴雾毒鼎",
+      "size": [192, 192],
+      "transparent": true
+    },
+    "tower_barracks": {
+      "file": "assets/tower_barracks.png",
+      "label": "蜀道兵营",
+      "size": [192, 192],
+      "transparent": true
+    },
+    "enemy_grunt": {
+      "file": "assets/enemy_grunt.png",
+      "label": "暗渊魔卒",
+      "size": [160, 160],
+      "transparent": true
+    },
+    "boss_trial": {
+      "file": "assets/boss_trial.png",
+      "label": "试炼镇狱兽",
+      "size": [224, 224],
+      "transparent": true
+    },
+    "boss_final": {
+      "file": "assets/boss_final.png",
+      "label": "九幽魔尊",
+      "size": [224, 224],
+      "transparent": true
+    }
+  },
+  "rules": {
+    "duration": 0,
+    "difficulty": 1,
+    "endless": 0,
+    "maxWaves": 15,
+    "gateMaxHp": 100,
+    "startGold": 65,
+    "summonCost": 10,
+    "summonCostStep": 5,
+    "interestRate": 0.1,
+    "interestCap": 30,
+    "prepSeconds": 8,
+    "enemyHpScale": 1.0,
+    "enemySpeedScale": 1.0
+  },
+  "style": "Locked 60/30/10 Guofeng designer toy palette: 60% warm cream (#F6EFE3) + mint mountain green (#A8D8B0), 30% matte wood (#8A6D4B), warm stone/canvas (#D9C7A7), matte vinyl slate (#9AA5A0), 10% cinnabar coral (#FF6B35) + imperial bright gold (#FFC53D). NO neon purple/blue gradients, NO glow strokes, NO glassmorphism. Unified top-left 45deg studio lighting with bottom-right deep gray-green contact shadow (35% alpha). All heroes and towers strictly follow symmetrical front-facing standing A-Pose; Bosses allowed wide intimidation silhouettes."
+}

@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-25T14:14:18.190Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/tower_barracks/2026-12-25T14-14-18-189Z-my32ndql-5fa433-tower_barracks.svg",
+  "spec": {
+    "file": "assets/tower_barracks.svg",
+    "label": "蜀道兵营",
+    "size": [
+      192,
+      192
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "tower_barracks",
+    "file": "assets/tower_barracks.svg",
+    "source": "edited",
+    "appliedAt": "2026-12-25T13:53:18.013Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "c48be334ad6c87cb12a9a6d022ef2f1cfaae39b7d7205206d6bad6b43ad1fa1f"
+  }
+}

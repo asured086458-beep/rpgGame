@@ -1,0 +1,297 @@
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface TowerSlotGeom {
+  row: number;
+  col: number;
+  index: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+  coveredLanes: number[];
+}
+
+export interface LayoutMetrics {
+  cssW: number;
+  cssH: number;
+  dpr: number;
+  W: number;
+  H: number;
+  scale: number;
+  ox: number;
+  oy: number;
+  safeTop: number;
+  safeBottom: number;
+  capTop: number;
+  capBottom: number;
+  capLeft: number;
+  capRight: number;
+  hudTop: number;
+  battleTop: number;
+  spawnY: number;
+  gateY: number;
+  heroY: number;
+  laneCenters: [number, number, number];
+  laneWidth: number;
+  towerSlots: TowerSlotGeom[];
+  btnMenu: Rect;
+  btnMute: Rect;
+  btnSpeed: Rect;
+  btnPreview: Rect;
+  btnEarlyWave: Rect;
+  challengeBox: Rect;
+  btnChallengeAction: Rect;
+  forgeBox: Rect;
+  btnForgeCraft: Rect;
+  btnForgeCodex: Rect;
+  dockTop: number;
+  btnSummon: Rect;
+  btnFreeOrSell: Rect;
+  btnUlt: Rect;
+}
+
+declare const wx: undefined | {
+  getMenuButtonBoundingClientRect?: () => {
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+    width: number;
+    height: number;
+  };
+  getWindowInfo?: () => { safeArea?: { top: number; bottom: number } };
+  getSystemInfoSync?: () => { safeArea?: { top: number; bottom: number } };
+};
+
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+function readSafeArea(cssW: number, cssH: number) {
+  const winAny = typeof window !== 'undefined' ? (window as unknown as Record<string, unknown>) : {};
+  const gameObj = (winAny.GAME as Record<string, unknown> | undefined) || {};
+  const existing = (gameObj.safeArea || winAny.__wxSafeArea) as
+    | {
+        top?: number;
+        bottom?: number;
+        topHudY?: number;
+        capsule?: { top: number; bottom: number; left: number; right: number; width: number; height: number };
+      }
+    | undefined;
+  if (existing && existing.capsule) {
+    return existing;
+  }
+  try {
+    if (typeof wx !== 'undefined' && wx && typeof wx.getMenuButtonBoundingClientRect === 'function') {
+      const cap = wx.getMenuButtonBoundingClientRect();
+      const info =
+        typeof wx.getWindowInfo === 'function'
+          ? wx.getWindowInfo()
+          : typeof wx.getSystemInfoSync === 'function'
+            ? wx.getSystemInfoSync()
+            : null;
+      if (cap && cap.bottom > 0) {
+        return {
+          top: (info && info.safeArea && info.safeArea.top) || cap.top,
+          bottom: (info && info.safeArea && info.safeArea.bottom) || cssH - 24,
+          capsule: cap,
+          topHudY: cap.bottom + 8,
+        };
+      }
+    }
+  } catch {
+    // fallback below
+  }
+  const defTop = cssH > 700 ? 48 : 14;
+  return {
+    top: defTop,
+    bottom: cssH - (cssH > 700 ? 24 : 10),
+    capsule: {
+      top: defTop,
+      bottom: defTop + 32,
+      left: cssW - 99,
+      right: cssW - 12,
+      width: 87,
+      height: 32,
+    },
+    topHudY: defTop + 40,
+  };
+}
+
+export function createEmptyLayout(): LayoutMetrics {
+  const z: Rect = { x: 0, y: 0, w: 0, h: 0 };
+  return {
+    cssW: 390,
+    cssH: 844,
+    dpr: 1,
+    W: 390,
+    H: 844,
+    scale: 1,
+    ox: 0,
+    oy: 0,
+    safeTop: 48,
+    safeBottom: 820,
+    capTop: 51,
+    capBottom: 83,
+    capLeft: 291,
+    capRight: 378,
+    hudTop: 92,
+    battleTop: 150,
+    spawnY: 168,
+    gateY: 562,
+    heroY: 522,
+    laneCenters: [89, 195, 301],
+    laneWidth: 52,
+    towerSlots: [],
+    btnMenu: z,
+    btnMute: z,
+    btnSpeed: z,
+    btnPreview: z,
+    btnEarlyWave: z,
+    challengeBox: z,
+    btnChallengeAction: z,
+    forgeBox: z,
+    btnForgeCraft: z,
+    btnForgeCodex: z,
+    dockTop: 744,
+    btnSummon: z,
+    btnFreeOrSell: z,
+    btnUlt: z,
+  };
+}
+
+export function computeLayoutMetrics(canvas: HTMLCanvasElement, L: LayoutMetrics): void {
+  const cssW = (typeof window !== 'undefined' && window.innerWidth) || canvas.clientWidth || 390;
+  const cssH = (typeof window !== 'undefined' && window.innerHeight) || canvas.clientHeight || 844;
+  const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  canvas.style.width = `${cssW}px`;
+  canvas.style.height = `${cssH}px`;
+
+  L.cssW = cssW;
+  L.cssH = cssH;
+  L.dpr = dpr;
+
+  if (cssH >= cssW * 1.12) {
+    L.W = 390;
+    L.scale = cssW / L.W;
+    L.H = Math.max(760, cssH / L.scale);
+    L.ox = 0;
+    L.oy = 0;
+  } else {
+    L.W = 390;
+    L.H = 844;
+    L.scale = Math.min((cssH - 12) / L.H, (cssW - 12) / L.W);
+    L.ox = (cssW - L.W * L.scale) * 0.5;
+    L.oy = (cssH - L.H * L.scale) * 0.5;
+  }
+
+  const raw = readSafeArea(cssW, cssH);
+  const toY = (cy: number) => (cy - L.oy) / L.scale;
+  const toX = (cx: number) => (cx - L.ox) / L.scale;
+
+  L.safeTop = clamp(toY(raw.top || 48), 8, 72);
+  L.safeBottom = clamp(toY(raw.bottom || cssH - 22), L.H - 42, L.H - 6);
+  L.capTop = clamp(toY(raw.capsule ? raw.capsule.top : 51), 8, 72);
+  L.capBottom = clamp(toY(raw.capsule ? raw.capsule.bottom : 83), 40, 108);
+  L.capLeft = clamp(toX(raw.capsule ? raw.capsule.left : cssW - 99), 245, L.W - 88);
+  L.capRight = clamp(toX(raw.capsule ? raw.capsule.right : cssW - 12), 320, L.W - 4);
+
+  const rawTopHud = toY(raw.topHudY || (raw.capsule ? raw.capsule.bottom + 8 : 91));
+  L.hudTop = Math.max(L.capBottom + 8, rawTopHud, 90);
+
+  // 左上角轻控制栏（严格限制在 x <= 276，绝不触碰右侧胶囊安全区 x >= 291）
+  const topY = L.capTop + 1;
+  const topH = 30;
+  L.btnMenu = { x: 10, y: topY, w: 46, h: topH };
+  L.btnMute = { x: 60, y: topY, w: 38, h: topH };
+  L.btnSpeed = { x: 102, y: topY, w: 50, h: topH };
+  L.btnPreview = { x: 156, y: topY, w: 120, h: topH };
+
+  // 双行主 HUD 高度 54px
+  L.battleTop = L.hudTop + 56;
+
+  // 底部拇指主操作坞
+  const dockH = 62;
+  L.dockTop = Math.min(L.safeBottom - dockH - 4, L.H - dockH - 12);
+  L.btnSummon = { x: 10, y: L.dockTop, w: 132, h: dockH };
+  L.btnFreeOrSell = { x: 148, y: L.dockTop, w: 98, h: dockH };
+  L.btnUlt = { x: 252, y: L.dockTop, w: 128, h: dockH };
+
+  // 城门内侧双舱：左【挑战门试炼舱】 + 右【兵符锻造舱】
+  const cabinH = 96;
+  const cabinY = L.dockTop - cabinH - 8;
+  L.challengeBox = { x: 10, y: cabinY, w: 188, h: cabinH };
+  L.btnChallengeAction = { x: 18, y: cabinY + 56, w: 172, h: 32 };
+
+  L.forgeBox = { x: 204, y: cabinY, w: 176, h: cabinH };
+  L.btnForgeCraft = { x: 212, y: cabinY + 56, w: 102, h: 32 };
+  L.btnForgeCodex = { x: 318, y: cabinY + 56, w: 54, h: 32 };
+
+  // 城门防线与英雄换道驻守线
+  L.gateY = cabinY - 22;
+  L.heroY = L.gateY - 38;
+  L.spawnY = L.battleTop + 20;
+
+  // 4 列塔位 × 3 条车道 精确交错排布: 9 + 54 + 52 + 54 + 52 + 54 + 52 + 54 + 9 = 390
+  const slotW = 54;
+  const laneW = 52;
+  const marginX = 9;
+  const colLefts = [
+    marginX,
+    marginX + slotW + laneW,
+    marginX + (slotW + laneW) * 2,
+    marginX + (slotW + laneW) * 3,
+  ];
+  L.laneWidth = laneW;
+  L.laneCenters = [
+    marginX + slotW + laneW * 0.5,
+    marginX + slotW * 2 + laneW * 1.5,
+    marginX + slotW * 3 + laneW * 2.5,
+  ];
+
+  // 3 行固定塔位在 spawnY 与 heroY 之间均匀分布
+  const towerZoneTop = L.spawnY + 26;
+  const towerZoneBottom = L.heroY - 36;
+  const availH = Math.max(176, towerZoneBottom - towerZoneTop);
+  const slotH = clamp(Math.floor((availH - 24) / 3), 52, 62);
+  const rowGap = Math.max(8, Math.floor((availH - slotH * 3) / 2));
+
+  const coveredByCol: number[][] = [[0], [0, 1], [1, 2], [2]];
+  const slots: TowerSlotGeom[] = [];
+  for (let r = 0; r < 3; r++) {
+    const sy = towerZoneTop + r * (slotH + rowGap);
+    for (let c = 0; c < 4; c++) {
+      const sx = colLefts[c];
+      slots.push({
+        row: r,
+        col: c,
+        index: r * 4 + c,
+        x: sx,
+        y: sy,
+        w: slotW,
+        h: slotH,
+        cx: sx + slotW * 0.5,
+        cy: sy + slotH * 0.5,
+        coveredLanes: coveredByCol[c],
+      });
+    }
+  }
+  L.towerSlots = slots;
+
+  // 提前开波战鼓按钮位于山门下方中央
+  L.btnEarlyWave = { x: L.W * 0.5 - 70, y: L.spawnY + 8, w: 140, h: 26 };
+}
+
+export function pointInRect(px: number, py: number, r: Rect, pad = 0): boolean {
+  return px >= r.x - pad && px <= r.x + r.w + pad && py >= r.y - pad && py <= r.y + r.h + pad;
+}

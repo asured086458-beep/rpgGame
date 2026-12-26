@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-25T14:14:18.183Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/tower_arrow/2026-12-25T14-14-18-182Z-my32ndqe-f6ab58-tower_arrow.svg",
+  "spec": {
+    "file": "assets/tower_arrow.svg",
+    "label": "连弩箭楼",
+    "size": [
+      192,
+      192
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "tower_arrow",
+    "file": "assets/tower_arrow.svg",
+    "source": "edited",
+    "appliedAt": "2026-12-25T13:53:18.011Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "fbabe4f9cf1ef53376e181d038db06a1a5a33947469855a587f366ca9eeed1cd"
+  }
+}

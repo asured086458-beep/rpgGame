@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-25T14:14:18.192Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/boss_trial/2026-12-25T14-14-18-192Z-my32ndqo-0ad4b8-boss_trial.svg",
+  "spec": {
+    "file": "assets/boss_trial.svg",
+    "label": "试炼镇狱兽",
+    "size": [
+      224,
+      224
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "boss_trial",
+    "file": "assets/boss_trial.svg",
+    "source": "edited",
+    "appliedAt": "2026-12-25T13:53:18.013Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "8b993d58a56bbfee281ab389fccd938c530648074f2f6e1d667f5fc244a8a927"
+  }
+}

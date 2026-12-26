@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-25T14:14:18.186Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/tower_ice/2026-12-25T14-14-18-185Z-my32ndqh-628deb-tower_ice.svg",
+  "spec": {
+    "file": "assets/tower_ice.svg",
+    "label": "玄冰奇塔",
+    "size": [
+      192,
+      192
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "tower_ice",
+    "file": "assets/tower_ice.svg",
+    "source": "edited",
+    "appliedAt": "2026-12-25T13:53:18.011Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "7e34f1acffe09a5ee6248f79a0e308eb9836538c0850c4e6e5a2d681a73bf216"
+  }
+}

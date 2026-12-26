@@ -1,0 +1,587 @@
+{
+  "schema": 1,
+  "project": "/Users/xuh/Desktop/aiProjects/rpgGame",
+  "title": "蜀道守卫",
+  "orientation": "portrait",
+  "build": {
+    "artifact": "/Users/xuh/Desktop/aiProjects/rpgGame/dist/index.html",
+    "buildId": "efe55cbd8a40",
+    "bytes": 867449,
+    "title": "蜀道守卫",
+    "builtAt": "2026-12-25T23:55:55.706Z"
+  },
+  "slots": {
+    "hero_shield": {
+      "label": "重甲盾卫",
+      "file": "assets/hero_shield.png",
+      "transparent": true,
+      "record": {
+        "slot": "hero_shield",
+        "file": "assets/hero_shield.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T14:14:18.178Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "ccd2b836df807fba9063c8dba95b7c2519d37dadcb992cc6697b3b378574bf2f",
+        "basedOn": {
+          "source": "edited",
+          "file": "assets/hero_shield.svg",
+          "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+        }
+      },
+      "history": 1,
+      "candidates": []
+    },
+    "hero_ranger": {
+      "label": "追风游侠",
+      "file": "assets/hero_ranger.png",
+      "transparent": true,
+      "record": {
+        "slot": "hero_ranger",
+        "file": "assets/hero_ranger.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T14:14:18.180Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "fb807d1a619f865e165df6445f15528c3e114e13c2ed339f635cc73662799a24",
+        "basedOn": {
+          "source": "edited",
+          "file": "assets/hero_ranger.svg",
+          "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+        }
+      },
+      "history": 1,
+      "candidates": []
+    },
+    "hero_mage": {
+      "label": "玄雷方士",
+      "file": "assets/hero_mage.png",
+      "transparent": true,
+      "record": {
+        "slot": "hero_mage",
+        "file": "assets/hero_mage.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T14:14:18.182Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "180f69416bfc86897c69e9de908ba61ffcfe6dc0b6e841034097e8329f369b6f",
+        "basedOn": {
+          "source": "edited",
+          "file": "assets/hero_mage.svg",
+          "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+        }
+      },
+      "history": 1,
+      "candidates": []
+    },
+    "promo_mingwang": {
+      "label": "不动明王",
+      "file": "assets/promo_mingwang.png",
+      "transparent": true,
+      "record": {
+        "slot": "promo_mingwang",
+        "file": "assets/promo_mingwang.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.692Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "a328b891ac86bb802620e3598bddb32c7a2d678f96368a6e6a86a2cddcf111f0"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "promo_liedi": {
+      "label": "裂地猛将",
+      "file": "assets/promo_liedi.png",
+      "transparent": true,
+      "record": {
+        "slot": "promo_liedi",
+        "file": "assets/promo_liedi.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.698Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "cfc78e768b25cac2866890aa9ae811b5d8d5dbb161a0100979482855628ac00d"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "promo_zhuifeng": {
+      "label": "追风神射",
+      "file": "assets/promo_zhuifeng.png",
+      "transparent": true,
+      "record": {
+        "slot": "promo_zhuifeng",
+        "file": "assets/promo_zhuifeng.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.701Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "4fcb849f2a5afdac72f2892aa3d96c4a3e1a1f0db8b4516ba89ee87f858a6afe"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "promo_duying": {
+      "label": "毒影刺客",
+      "file": "assets/promo_duying.png",
+      "transparent": true,
+      "record": {
+        "slot": "promo_duying",
+        "file": "assets/promo_duying.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.704Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "53ea66efb40c5dbaa29f4dd0d0b5b6d5555d8e2b6872c522a68d2680c43067ab"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "promo_leifa": {
+      "label": "雷法真人",
+      "file": "assets/promo_leifa.png",
+      "transparent": true,
+      "record": {
+        "slot": "promo_leifa",
+        "file": "assets/promo_leifa.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.716Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "2eeddd78cc85733b1d281f9be1e29286217c10aee7a3dc8c8d037d526bc1496f"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "promo_bingpo": {
+      "label": "冰魄术士",
+      "file": "assets/promo_bingpo.png",
+      "transparent": true,
+      "record": {
+        "slot": "promo_bingpo",
+        "file": "assets/promo_bingpo.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.718Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "798616c006135ef81dd2821b48182f0853e5e1d06307c6eed84967f2b87f22cc"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "tower_arrow": {
+      "label": "连弩箭楼",
+      "file": "assets/tower_arrow.png",
+      "transparent": true,
+      "record": {
+        "slot": "tower_arrow",
+        "file": "assets/tower_arrow.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T14:14:18.183Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "fbc31b8c92ed10f9f87b9f3074c4ec8d8268182ba852e78a50472655a2b3e4e3",
+        "basedOn": {
+          "source": "edited",
+          "file": "assets/tower_arrow.svg",
+          "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+        }
+      },
+      "history": 1,
+      "candidates": []
+    },
+    "tower_cannon": {
+      "label": "轰天石炮",
+      "file": "assets/tower_cannon.png",
+      "transparent": true,
+      "record": {
+        "slot": "tower_cannon",
+        "file": "assets/tower_cannon.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T14:14:18.184Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "522cef5393e4201fba11d21be84c692c033c44574c37e344084625353d7581df",
+        "basedOn": {
+          "source": "edited",
+          "file": "assets/tower_cannon.svg",
+          "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+        }
+      },
+      "history": 1,
+      "candidates": []
+    },
+    "tower_ice": {
+      "label": "玄冰奇塔",
+      "file": "assets/tower_ice.png",
+      "transparent": true,
+      "record": {
+        "slot": "tower_ice",
+        "file": "assets/tower_ice.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T14:14:18.186Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "9d75c9173e245f5fc208131d2e0fd990ba35130e9299820fe7d03474c598e19f",
+        "basedOn": {
+          "source": "edited",
+          "file": "assets/tower_ice.svg",
+          "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+        }
+      },
+      "history": 1,
+      "candidates": []
+    },
+    "tower_thunder": {
+      "label": "天雷法坛",
+      "file": "assets/tower_thunder.png",
+      "transparent": true,
+      "record": {
+        "slot": "tower_thunder",
+        "file": "assets/tower_thunder.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T14:14:18.187Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "5838322de27c734b6e16d97fa95cbde9a474ed8e3acc2396f99f933c864b26cb",
+        "basedOn": {
+          "source": "edited",
+          "file": "assets/tower_thunder.svg",
+          "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+        }
+      },
+      "history": 1,
+      "candidates": []
+    },
+    "tower_poison": {
+      "label": "瘴雾毒鼎",
+      "file": "assets/tower_poison.png",
+      "transparent": true,
+      "record": {
+        "slot": "tower_poison",
+        "file": "assets/tower_poison.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T14:14:18.188Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "cdc0229d3b72f93c8e399de4487d3269f304ada93d4774793ce57d1e94a275ee",
+        "basedOn": {
+          "source": "edited",
+          "file": "assets/tower_poison.svg",
+          "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+        }
+      },
+      "history": 1,
+      "candidates": []
+    },
+    "tower_barracks": {
+      "label": "蜀道兵营",
+      "file": "assets/tower_barracks.png",
+      "transparent": true,
+      "record": {
+        "slot": "tower_barracks",
+        "file": "assets/tower_barracks.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T14:14:18.190Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "9f728de0186bcf9bd27c681169ed2452ed119d36e8757ca30490ad6e3e22a13d",
+        "basedOn": {
+          "source": "edited",
+          "file": "assets/tower_barracks.svg",
+          "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+        }
+      },
+      "history": 1,
+      "candidates": []
+    },
+    "pet_qilin": {
+      "label": "炎鬃幼麟",
+      "file": "assets/pet_qilin.png",
+      "transparent": true,
+      "record": {
+        "slot": "pet_qilin",
+        "file": "assets/pet_qilin.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.719Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "cae1db02c46cc72a1f3ff795c034e7eb5154205261a4cb231d185dff6c7a7a0a"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "pet_xuanwu": {
+      "label": "灵甲玄龟",
+      "file": "assets/pet_xuanwu.png",
+      "transparent": true,
+      "record": {
+        "slot": "pet_xuanwu",
+        "file": "assets/pet_xuanwu.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.720Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "189993f7664d547aabcaa2112131c990e153022fe60dbf1ce4c84804eb076464"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "pet_baihu": {
+      "label": "霜啸白虎",
+      "file": "assets/pet_baihu.png",
+      "transparent": true,
+      "record": {
+        "slot": "pet_baihu",
+        "file": "assets/pet_baihu.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.720Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "371a8ab3e55c0c0523d11f9a2c4646517aceeeafa45453d65d4e3477cc561c05"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "soldier_guard": {
+      "label": "蜀道刀盾兵",
+      "file": "assets/soldier_guard.png",
+      "transparent": true,
+      "record": {
+        "slot": "soldier_guard",
+        "file": "assets/soldier_guard.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.720Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "f41bb97e328ae5ab3785579f8a968e907f1d3fa71413881152cc3f0afa913c43"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "soldier_elite": {
+      "label": "白毦重甲卫",
+      "file": "assets/soldier_elite.png",
+      "transparent": true,
+      "record": {
+        "slot": "soldier_elite",
+        "file": "assets/soldier_elite.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.721Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "d37678b8bf16172d725b243c750e88087635312a5aee8d20664219ea298123b9"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "enemy_grunt": {
+      "label": "暗渊魔卒",
+      "file": "assets/enemy_grunt.png",
+      "transparent": true,
+      "record": {
+        "slot": "enemy_grunt",
+        "file": "assets/enemy_grunt.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T14:14:18.191Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "1d90d70be9e920c726c5976ca12a941c6565fa9afc8020b01a28d7020494235d",
+        "basedOn": {
+          "source": "edited",
+          "file": "assets/enemy_grunt.svg",
+          "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+        }
+      },
+      "history": 1,
+      "candidates": []
+    },
+    "enemy_runner": {
+      "label": "疾风魔狼兵",
+      "file": "assets/enemy_runner.png",
+      "transparent": true,
+      "record": {
+        "slot": "enemy_runner",
+        "file": "assets/enemy_runner.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.721Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "d333e98e3d8be3c535e6bbab50ba51dc7cb0d772eac3a6e3cca628edcff0bced"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "enemy_brute": {
+      "label": "玄岩重甲魔",
+      "file": "assets/enemy_brute.png",
+      "transparent": true,
+      "record": {
+        "slot": "enemy_brute",
+        "file": "assets/enemy_brute.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.722Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "7172933974db1799d245c625781d6d54ea2ce58ab731ab68924e97d0336173b3"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "enemy_flyer": {
+      "label": "机关魔飞鸢",
+      "file": "assets/enemy_flyer.png",
+      "transparent": true,
+      "record": {
+        "slot": "enemy_flyer",
+        "file": "assets/enemy_flyer.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.722Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "bd03590db1a005b09c957fed5d28109da34c8ad3d9f9d149f667fffd16971aff"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "enemy_shaman": {
+      "label": "冥咒巫医",
+      "file": "assets/enemy_shaman.png",
+      "transparent": true,
+      "record": {
+        "slot": "enemy_shaman",
+        "file": "assets/enemy_shaman.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.722Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "48daa05289784c5d43f9f20f4bffbc4b91dfae78065b1677cc72de5a21bc0448"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "enemy_elite": {
+      "label": "裂甲魔统领",
+      "file": "assets/enemy_elite.png",
+      "transparent": true,
+      "record": {
+        "slot": "enemy_elite",
+        "file": "assets/enemy_elite.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.722Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "270a6d81f544b88b7fbabcd297bd258d8f05257a049af8fd23de70a92a56770b"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "boss_trial": {
+      "label": "玄甲镇狱兽",
+      "file": "assets/boss_trial.png",
+      "transparent": true,
+      "record": {
+        "slot": "boss_trial",
+        "file": "assets/boss_trial.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T14:14:18.193Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "ea583c35eab87309119b6e62ccf60d532082959b5a7eafbe743952353ee38140",
+        "basedOn": {
+          "source": "edited",
+          "file": "assets/boss_trial.svg",
+          "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+        }
+      },
+      "history": 1,
+      "candidates": []
+    },
+    "boss_qiongqi": {
+      "label": "赤焰穷奇兽",
+      "file": "assets/boss_qiongqi.png",
+      "transparent": true,
+      "record": {
+        "slot": "boss_qiongqi",
+        "file": "assets/boss_qiongqi.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.723Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "2448e0920f2f010d4ef42a3d085a68cf3e20a1d44978d377933f298813604446"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "boss_taotie": {
+      "label": "惊雷饕餮王",
+      "file": "assets/boss_taotie.png",
+      "transparent": true,
+      "record": {
+        "slot": "boss_taotie",
+        "file": "assets/boss_taotie.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.723Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "5a7a067036c685eec727f881cb7d1d5c1330cc6a150f440d5e8906497bd623cf"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "boss_hundun": {
+      "label": "太古混沌尊",
+      "file": "assets/boss_hundun.png",
+      "transparent": true,
+      "record": {
+        "slot": "boss_hundun",
+        "file": "assets/boss_hundun.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T23:54:22.724Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "1ec133cd4c2c5204ad8450321fdbd265ba694145d4d89373a3d149effded10ea"
+      },
+      "history": 0,
+      "candidates": []
+    },
+    "boss_final": {
+      "label": "九幽魔尊",
+      "file": "assets/boss_final.png",
+      "transparent": true,
+      "record": {
+        "slot": "boss_final",
+        "file": "assets/boss_final.png",
+        "source": "edited",
+        "appliedAt": "2026-12-25T14:14:18.194Z",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+        "sha256": "91b68ba29ef86c6f0e0c4f2f3376663e8f5d25463d4533dc7f7dca9026cf78b0",
+        "basedOn": {
+          "source": "edited",
+          "file": "assets/boss_final.svg",
+          "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+        }
+      },
+      "history": 1,
+      "candidates": []
+    }
+  },
+  "spend": {
+    "openaiImages": 0,
+    "openaiUsd": 0,
+    "codexImages": 0,
+    "codexTokens": 0
+  },
+  "jobs": [],
+  "versions": [
+    {
+      "number": 6,
+      "note": "完成全量 31 张角色贴图实机校验并同步构建快照",
+      "createdAt": "2026-12-25T23:55:55.590Z",
+      "buildId": "efe55cbd8a40"
+    },
+    {
+      "number": 5,
+      "note": "接入全量 31 张角色/觉醒形态/灵兽/卫兵/兵种/首领 AI 精修透明贴图",
+      "createdAt": "2026-12-25T23:54:22.677Z",
+      "buildId": "28cddbb20594"
+    },
+    {
+      "number": 4,
+      "note": "全量替换 12 张 60/30/10 国风机关潮玩 AI 精修透明贴图",
+      "createdAt": "2026-12-25T14:14:18.173Z",
+      "buildId": "aa8dd0b8c184"
+    },
+    {
+      "number": 3,
+      "note": "优化盾卫兜鍪眼部遮挡与战鼓按钮布局并同步构建快照",
+      "createdAt": "2026-12-25T13:55:16.634Z",
+      "buildId": "67f7de38732b"
+    },
+    {
+      "number": 2,
+      "note": "完成《蜀道守卫》全系统 TypeScript 模块化实现与 15 波平衡测试",
+      "createdAt": "2026-12-25T13:53:18.009Z",
+      "buildId": "dc8c26e95158"
+    },
+    {
+      "number": 1,
+      "note": "Created from the collector template",
+      "createdAt": "2026-12-25T13:34:42.260Z",
+      "buildId": "b52a58a4e7ee"
+    }
+  ],
+  "share": null,
+  "updatedAt": "2026-12-25T23:55:55.717Z"
+}

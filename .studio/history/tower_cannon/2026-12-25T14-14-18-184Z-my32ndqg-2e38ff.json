@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-25T14:14:18.184Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/tower_cannon/2026-12-25T14-14-18-184Z-my32ndqg-2e38ff-tower_cannon.svg",
+  "spec": {
+    "file": "assets/tower_cannon.svg",
+    "label": "轰天石炮",
+    "size": [
+      192,
+      192
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "tower_cannon",
+    "file": "assets/tower_cannon.svg",
+    "source": "edited",
+    "appliedAt": "2026-12-25T13:53:18.011Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "74721ea46f5c3d4e62c10a033698b956a8a3b421c048fe3fa1367a1a35bd68c0"
+  }
+}

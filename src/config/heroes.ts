@@ -1,0 +1,178 @@
+import { HeroDef, HeroId, SkillCardDef } from '../types';
+import { PALETTE } from './palette';
+
+export const HERO_ORDER: HeroId[] = ['shield', 'ranger', 'mage'];
+
+export const HEROES: Record<HeroId, HeroDef> = {
+  shield: {
+    id: 'shield',
+    slotKey: 'hero_shield',
+    name: '重甲盾卫',
+    attrLabel: '力·前排镇关',
+    roleTag: '高阻挡·护盾反伤',
+    unlockDifficulty: 0,
+    unlockCost: 0,
+    baseHp: 680,
+    baseAtk: 38,
+    atkInterval: 0.92,
+    range: 105,
+    canHitAir: false,
+    damageType: 'physical',
+    blockCap: 4,
+    armor: 0.2,
+    critRate: 0.08,
+    ultName: '镇关金钟',
+    ultDesc: '嘲讽聚拢三路前排，获45%最大生命护盾并震击周围，修城门6血',
+    ultEnergyMax: 100,
+    passiveDesc: '驻守车道阻挡4名地面敌军，横扫同时打击前方3名目标',
+    promotions: [
+      {
+        id: 'mingwang',
+        heroId: 'shield',
+        name: '不动明王',
+        tag: '反伤巨坦',
+        desc: '阻挡+2，最大生命+45%，受击向周围反弹95%攻击的真实震伤，普攻回血',
+        accent: PALETTE.gold,
+      },
+      {
+        id: 'liedi',
+        heroId: 'shield',
+        name: '裂地猛将',
+        tag: '跨道震地',
+        desc: '攻击+38%，普攻化为跨相邻车道的裂地冲击波（可震伤空中），每3击眩晕1秒',
+        accent: PALETTE.coral,
+      },
+    ],
+  },
+  ranger: {
+    id: 'ranger',
+    slotKey: 'hero_ranger',
+    name: '追风游侠',
+    attrLabel: '敏·点杀精英',
+    roleTag: '远程连射·克空斩首',
+    unlockDifficulty: 1,
+    unlockCost: 100,
+    baseHp: 400,
+    baseAtk: 34,
+    atkInterval: 0.56,
+    range: 340,
+    canHitAir: true,
+    damageType: 'physical',
+    blockCap: 1,
+    armor: 0.06,
+    critRate: 0.2,
+    ultName: '漫天箭雨',
+    ultDesc: '向三路倾泻16支破甲箭雨，造成高频伤害并挂30%破甲易伤5秒',
+    ultEnergyMax: 95,
+    passiveDesc: '远程双连射优先锁定精英与飞行怪，对空中目标伤害+30%',
+    promotions: [
+      {
+        id: 'zhuifeng',
+        heroId: 'ranger',
+        name: '追风神射',
+        tag: '极速暴击',
+        desc: '攻速+42%、暴击率+25%、暴伤+55%，普攻升为三连珠箭且暴击穿透后方',
+        accent: PALETTE.gold,
+      },
+      {
+        id: 'duying',
+        heroId: 'ranger',
+        name: '毒影刺客',
+        tag: '奇毒处决',
+        desc: '箭矢附带2层无视护甲奇毒，对生命低于22%的普通/精英怪直接斩杀',
+        accent: PALETTE.poisonMoss,
+      },
+    ],
+  },
+  mage: {
+    id: 'mage',
+    slotKey: 'hero_mage',
+    name: '玄雷方士',
+    attrLabel: '智·群伤控场',
+    roleTag: '法术溅射·天雷冰封',
+    unlockDifficulty: 2,
+    unlockCost: 160,
+    baseHp: 380,
+    baseAtk: 44,
+    atkInterval: 0.88,
+    range: 330,
+    canHitAir: true,
+    damageType: 'magic',
+    blockCap: 1,
+    armor: 0.06,
+    critRate: 0.14,
+    ultName: '九霄天雷阵',
+    ultDesc: '召唤4.5秒覆盖三路的天雷大阵，持续落雷轰击全场并麻痹敌人',
+    ultEnergyMax: 100,
+    passiveDesc: '法术灵弹命中产生范围溅射，天然克制重甲物免敌群',
+    promotions: [
+      {
+        id: 'leifa',
+        heroId: 'mage',
+        name: '雷法真人',
+        tag: '连锁神雷',
+        desc: '普攻化为弹跳4目标的连锁闪电并挂25%感电易伤，大招落雷频率翻倍',
+        accent: PALETTE.gold,
+      },
+      {
+        id: 'bingpo',
+        heroId: 'mage',
+        name: '冰魄术士',
+        tag: '全场冰封',
+        desc: '普攻范围霜冻减速38%，大招开启瞬间全场冰封2.2秒，对冰冻目标伤害+45%',
+        accent: PALETTE.frostJade,
+      },
+    ],
+  },
+};
+
+/**
+ * 升级三选一牌库：每名英雄 9 张专属 + 6 张通用 + 3 张保底属性兵书
+ */
+export const SKILL_CARDS: SkillCardDef[] = [
+  // === 盾卫专属 9 张 ===
+  { id: 'sh_1', heroId: 'shield', name: '玄甲叠锻', tag: '盾卫专属', desc: '盾卫最大生命+35%，护甲减伤+8%', maxStacks: 2, accent: PALETTE.wood },
+  { id: 'sh_2', heroId: 'shield', name: '荆棘铁甲', tag: '盾卫专属', desc: '受击时向周围敌人反弹70%攻击力伤害', maxStacks: 2, accent: PALETTE.coral },
+  { id: 'sh_3', heroId: 'shield', name: '八方横扫', tag: '盾卫专属', desc: '普攻横扫范围+40%，伤害+25%', maxStacks: 2, accent: PALETTE.gold },
+  { id: 'sh_4', heroId: 'shield', name: '金钟罩城', tag: '盾卫专属', desc: '释放大招额外修复城门10血，护盾量+30%', maxStacks: 2, accent: PALETTE.mintForest },
+  { id: 'sh_5', heroId: 'shield', name: '战意回春', tag: '盾卫专属', desc: '每秒自动回复4%最大生命', maxStacks: 2, accent: PALETTE.hpGreen },
+  { id: 'sh_6', heroId: 'shield', name: '碎甲重锤', tag: '盾卫专属', desc: '普攻使目标受到物理伤害+20%，持续4秒', maxStacks: 1, accent: PALETTE.coral },
+  { id: 'sh_7', heroId: 'shield', name: '镇岳威压', tag: '盾卫专属', desc: '盾卫所在车道敌人移速与攻速-22%', maxStacks: 1, accent: PALETTE.frostJade },
+  { id: 'sh_8', heroId: 'shield', name: '屹立不倒', tag: '盾卫专属', desc: '阻挡上限+2，重整读秒缩短40%', maxStacks: 1, accent: PALETTE.wood },
+  { id: 'sh_9', heroId: 'shield', name: '守关血誓', tag: '盾卫专属', desc: '盾卫每损失10%生命，攻击与攻速+6%', maxStacks: 1, accent: PALETTE.coral },
+
+  // === 游侠专属 9 张 ===
+  { id: 'rg_1', heroId: 'ranger', name: '疾风快弦', tag: '游侠专属', desc: '游侠攻速+26%', maxStacks: 2, accent: PALETTE.mintForest },
+  { id: 'rg_2', heroId: 'ranger', name: '穿云利镞', tag: '游侠专属', desc: '游侠暴击率+16%，暴击伤害+35%', maxStacks: 2, accent: PALETTE.gold },
+  { id: 'rg_3', heroId: 'ranger', name: '连珠箭匣', tag: '游侠专属', desc: '每次普攻额外多射出1支副箭', maxStacks: 2, accent: PALETTE.coral },
+  { id: 'rg_4', heroId: 'ranger', name: '箭雨倾盆', tag: '游侠专属', desc: '大招箭雨箭矢数量+8，充能获取+25%', maxStacks: 2, accent: PALETTE.coral },
+  { id: 'rg_5', heroId: 'ranger', name: '猎首重赏', tag: '游侠专属', desc: '游侠参与击杀精英或挑战BOSS额外爆20金币', maxStacks: 1, accent: PALETTE.gold },
+  { id: 'rg_6', heroId: 'ranger', name: '淬毒羽箭', tag: '游侠专属', desc: '普攻附加1层奇毒并无视目标30%物免', maxStacks: 2, accent: PALETTE.poisonMoss },
+  { id: 'rg_7', heroId: 'ranger', name: '穿杨贯日', tag: '游侠专属', desc: '箭矢直线穿透后方1名敌人', maxStacks: 1, accent: PALETTE.wood },
+  { id: 'rg_8', heroId: 'ranger', name: '鹰眼锁定', tag: '游侠专属', desc: '全队连弩箭楼与游侠对精英/飞行伤害+28%', maxStacks: 1, accent: PALETTE.mintForest },
+  { id: 'rg_9', heroId: 'ranger', name: '灵猿身法', tag: '游侠专属', desc: '游侠获得28%闪避率，换道后3秒攻速+30%', maxStacks: 1, accent: PALETTE.frostJade },
+
+  // === 方士专属 9 张 ===
+  { id: 'mg_1', heroId: 'mage', name: '灵爆扩界', tag: '方士专属', desc: '法术溅射半径+35%，伤害+22%', maxStacks: 2, accent: PALETTE.coral },
+  { id: 'mg_2', heroId: 'mage', name: '引雷入体', tag: '方士专属', desc: '每次普攻有35%概率额外劈下1道落雷', maxStacks: 2, accent: PALETTE.gold },
+  { id: 'mg_3', heroId: 'mage', name: '灵泉涌动', tag: '方士专属', desc: '大招充能速度+35%，开大回满自身生命', maxStacks: 2, accent: PALETTE.mintForest },
+  { id: 'mg_4', heroId: 'mage', name: '感电破法', tag: '方士专属', desc: '方士与雷坛命中使目标受法术伤害+22%', maxStacks: 1, accent: PALETTE.gold },
+  { id: 'mg_5', heroId: 'mage', name: '玄冰护体', tag: '方士专属', desc: '方士周围敌人减速30%，自身获30%生命护盾', maxStacks: 1, accent: PALETTE.frostJade },
+  { id: 'mg_6', heroId: 'mage', name: '天雷延时', tag: '方士专属', desc: '九霄天雷阵持续时间+2秒，麻痹延长', maxStacks: 2, accent: PALETTE.coral },
+  { id: 'mg_7', heroId: 'mage', name: '五行真解', tag: '方士专属', desc: '方士与法术塔可对魔免怪造成55%破法伤害', maxStacks: 1, accent: PALETTE.gold },
+  { id: 'mg_8', heroId: 'mage', name: '奇门共鸣', tag: '方士专属', desc: '全场冰塔、雷坛、毒鼎攻速+20%', maxStacks: 2, accent: PALETTE.mintForest },
+  { id: 'mg_9', heroId: 'mage', name: '星落连轰', tag: '方士专属', desc: '每第4次普攻释放双倍威力的天火灵弹', maxStacks: 1, accent: PALETTE.coral },
+
+  // === 通用战术牌 6 张 ===
+  { id: 'cm_1', heroId: 'common', name: '墨家机关术', tag: '通用强化', desc: '全场所有防御塔伤害+20%', maxStacks: 3, accent: PALETTE.wood },
+  { id: 'cm_2', heroId: 'common', name: '鲁班巧簧', tag: '通用强化', desc: '全场所有防御塔攻速+16%', maxStacks: 3, accent: PALETTE.mintForest },
+  { id: 'cm_3', heroId: 'common', name: '蜀锦钱庄', tag: '通用强化', desc: '立即获得30金币，每波利息封顶+12', maxStacks: 2, accent: PALETTE.gold },
+  { id: 'cm_4', heroId: 'common', name: '神工开物', tag: '通用强化', desc: '立即随机获得2份锻造材料（含1份稀有）', maxStacks: 3, accent: PALETTE.coral },
+  { id: 'cm_5', heroId: 'common', name: '铁索连城', tag: '通用强化', desc: '城门上限+25并立刻修复20血，兵营卫兵生命+30%', maxStacks: 2, accent: PALETTE.hpGreen },
+  { id: 'cm_6', heroId: 'common', name: '斩将夺旗', tag: '通用强化', desc: '全队对精英、终极首领与挑战门BOSS伤害+26%', maxStacks: 2, accent: PALETTE.coral },
+
+  // === 保底属性兵书 3 张（永不空选） ===
+  { id: 'tm_atk', heroId: 'tome', name: '武侯攻伐卷', tag: '属性兵书', desc: '英雄与全塔攻击力+12%', maxStacks: 99, accent: PALETTE.coral },
+  { id: 'tm_spd', heroId: 'tome', name: '神行疾战卷', tag: '属性兵书', desc: '英雄与全塔攻速+11%', maxStacks: 99, accent: PALETTE.gold },
+  { id: 'tm_hp', heroId: 'tome', name: '固本培元卷', tag: '属性兵书', desc: '英雄最大生命+25%并回满，城门修复10血', maxStacks: 99, accent: PALETTE.hpGreen },
+];

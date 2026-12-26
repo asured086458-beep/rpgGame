@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-25T14:14:18.182Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/hero_mage/2026-12-25T14-14-18-180Z-my32ndqc-b6a77c-hero_mage.svg",
+  "spec": {
+    "file": "assets/hero_mage.svg",
+    "label": "玄雷方士",
+    "size": [
+      224,
+      224
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "hero_mage",
+    "file": "assets/hero_mage.svg",
+    "source": "edited",
+    "appliedAt": "2026-12-25T13:53:18.011Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "38f9eaf2a38c83493d7d799d6348bfce19c13eabe7f3acd78fc4cd13d5bf48a3"
+  }
+}

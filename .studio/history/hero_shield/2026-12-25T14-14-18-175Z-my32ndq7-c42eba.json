@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-25T14:14:18.176Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/hero_shield/2026-12-25T14-14-18-175Z-my32ndq7-c42eba-hero_shield.svg",
+  "spec": {
+    "file": "assets/hero_shield.svg",
+    "label": "重甲盾卫",
+    "size": [
+      224,
+      224
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "hero_shield",
+    "file": "assets/hero_shield.svg",
+    "source": "edited",
+    "appliedAt": "2026-12-25T13:53:18.010Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "d7f02872fe43a0966cb32374ba5518a93150cce6e30b53cec4b6304831c0e6b2"
+  }
+}

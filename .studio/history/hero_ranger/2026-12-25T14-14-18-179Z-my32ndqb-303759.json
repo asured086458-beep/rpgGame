@@ -1,0 +1,21 @@
+{
+  "savedAt": "2026-12-25T14:14:18.180Z",
+  "file": "/Users/xuh/Desktop/aiProjects/rpgGame/.studio/history/hero_ranger/2026-12-25T14-14-18-179Z-my32ndqb-303759-hero_ranger.svg",
+  "spec": {
+    "file": "assets/hero_ranger.svg",
+    "label": "追风游侠",
+    "size": [
+      224,
+      224
+    ],
+    "transparent": true
+  },
+  "record": {
+    "slot": "hero_ranger",
+    "file": "assets/hero_ranger.svg",
+    "source": "edited",
+    "appliedAt": "2026-12-25T13:53:18.011Z",
+    "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+    "sha256": "30ff4666a447b1cc3a1c3e79eead99cc064f26802b27182642187450622e0e55"
+  }
+}

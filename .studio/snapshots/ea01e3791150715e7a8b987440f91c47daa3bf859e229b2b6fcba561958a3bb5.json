@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "template": "collector",
+  "title": "蜀道守卫",
+  "slots": {
+    "hero": {
+      "file": "assets/hero.svg",
+      "label": "Hero",
+      "size": [
+        256,
+        256
+      ],
+      "transparent": true
+    },
+    "enemy": {
+      "file": "assets/enemy.svg",
+      "label": "Enemy",
+      "size": [
+        256,
+        256
+      ],
+      "transparent": true
+    },
+    "pickup": {
+      "file": "assets/pickup.svg",
+      "label": "Pickup",
+      "size": [
+        256,
+        256
+      ],
+      "transparent": true
+    },
+    "background": {
+      "file": "assets/background.svg",
+      "label": "Background",
+      "size": [
+        512,
+        512
+      ],
+      "transparent": false,
+      "tile": true
+    }
+  },
+  "rules": {
+    "duration": 60,
+    "hearts": 3,
+    "heroSpeed": 320,
+    "enemySpeed": 120,
+    "enemySpeedGrowth": 3,
+    "enemySpawnEvery": 4,
+    "maxEnemies": 8,
+    "maxPickups": 5,
+    "heroSize": 76,
+    "enemySize": 68,
+    "pickupSize": 44,
+    "shield": {
+      "enabled": false,
+      "every": 3,
+      "seconds": 4
+    }
+  },
+  "style": "Locked 60/30/10 Guofeng designer toy palette: 60% warm cream (#F6EFE3) + mint mountain green (#A8D8B0), 30% matte wood (#8A6D4B), warm stone/canvas (#D9C7A7), matte vinyl slate (#9AA5A0), 10% cinnabar coral (#FF6B35) + imperial bright gold (#FFC53D). NO neon purple/blue gradients, NO glow strokes, NO glassmorphism. Unified top-left 45deg studio lighting with bottom-right deep gray-green contact shadow (35% alpha). All heroes and towers strictly follow symmetrical front-facing standing A-Pose; Bosses allowed wide intimidation silhouettes."
+}
