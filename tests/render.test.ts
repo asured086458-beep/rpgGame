@@ -1,14 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import atlasFile from '../assets/atlas/atlases.json';
 import game from '../game.json';
+import { HERO_ORDER, HEROES } from '../src/config/heroes';
 import { buildWaveDef } from '../src/config/waves';
 import { beginWaveCombat, createRuntimeState, DEFAULT_RULES, startNewMatch } from '../src/core/engine';
+import { addSkyBolt, startUltFx } from '../src/core/feedback';
 import { getFieldThemeIndex } from '../src/render/battlefield';
 import { loadSprites } from '../src/render/spriteLoader';
 import { AtlasEntry, blitSprite, Sprite, SpriteMap, spriteFromAtlas, spriteFromImage, SpriteSource } from '../src/render/sprites';
 import { fitFont, wrapText } from '../src/render/text';
 import { titleAnchors } from '../src/render/titleArt';
 import { HEALTH_NOTICE, renderLoadingScreen } from '../src/render/ui';
+import { drawSkyBolt, drawUltAir, drawUltBanner, drawUltGround } from '../src/render/ultFx';
+import { HeroId, PromotionId } from '../src/types';
 import { createLayout } from './support/referencePlayer';
 
 const SCREENS = [
@@ -222,6 +226,76 @@ describe('健康游戏忠告', () => {
         expect(drawn, `${w}×${h} ${line}`).toHaveLength(1);
         expect(drawn[0].y - 8, `${w}×${h}`).toBeGreaterThan(dotsBottom);
         expect(drawn[0].y + 8, `${w}×${h}`).toBeLessThan(L.safeBottom);
+      }
+    }
+  });
+});
+
+/** Canvas stand-in that rejects whatever a real canvas would reject or silently drop. */
+function createStrictCanvas() {
+  const texts: string[] = [];
+  const problems = new Set<string>();
+  let depth = 0;
+  const props: Record<string, unknown> = { globalAlpha: 1 };
+  const g = new Proxy(props, {
+    get: (target, key: string) => {
+      if (key in target) return target[key];
+      if (key === 'measureText') return (s: string) => ({ width: s.length * 10 });
+      if (key.startsWith('create')) return () => ({ addColorStop: () => undefined });
+      return (...args: unknown[]) => {
+        if (key === 'save') depth++;
+        if (key === 'restore') depth--;
+        if (key === 'fillText') texts.push(String(args[0]));
+        if (args.some((a) => typeof a === 'number' && !Number.isFinite(a))) problems.add(`${key}: not finite`);
+        if ((key === 'arc' && (args[2] as number) < 0) || (key === 'ellipse' && Math.min(args[2] as number, args[3] as number) < 0)) {
+          problems.add(`${key}: negative radius`);
+        }
+      };
+    },
+    set: (target, key: string, value) => {
+      if (key === 'globalAlpha' && !(value >= 0 && value <= 1)) problems.add(`globalAlpha ${value}`);
+      if (key === 'lineWidth' && !(value > 0)) problems.add(`lineWidth ${value}`);
+      target[key] = value;
+      return true;
+    },
+  }) as unknown as CanvasRenderingContext2D;
+  return { g, texts, problems, depth: () => depth };
+}
+
+describe('大招特效', () => {
+  const variants: Array<[HeroId, PromotionId | null]> = [];
+  for (const id of HERO_ORDER) {
+    variants.push([id, null]);
+    HEROES[id].promotions.forEach((p) => variants.push([id, p.id]));
+  }
+
+  it('九种形态从施放到结束，每一帧都能正常绘制', () => {
+    for (const [w, h] of SCREENS) {
+      const L = createLayout(w, h);
+      for (const [heroId, promotion] of variants) {
+        for (const grand of [true, false]) {
+          const state = createRuntimeState({ ...DEFAULT_RULES }, L);
+          startNewMatch(state, L);
+          Object.assign(state.hero, { id: heroId, promotion });
+          state.ultFxRest = grand ? 0 : 5;
+          startUltFx(state);
+          const label = `${w}×${h} ${heroId} ${promotion} ${grand}`;
+          const { g, texts, problems, depth } = createStrictCanvas();
+          for (let age = 0; age <= 2.1; age += 0.05) {
+            state.ultFx[0].age = age;
+            state.hero.ultActiveTimer = heroId === 'mage' ? Math.max(0, 2 - age) : 0;
+            state.arcs = [];
+            addSkyBolt(state, 100, L.battleTop, L.heroY - 60, '#FFC53D');
+            state.arcs[0].age = Math.min(0.26, age / 8);
+            drawUltGround(g, state, L);
+            drawUltAir(g, state, L, age);
+            drawSkyBolt(g, state.arcs[0]);
+            drawUltBanner(g, state, L, {});
+          }
+          expect([...problems].join(), label).toBe('');
+          expect(depth(), label).toBe(0);
+          expect(texts.includes(HEROES[heroId].ultName), label).toBe(grand);
+        }
       }
     }
   });

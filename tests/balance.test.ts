@@ -18,6 +18,7 @@ import {
   startChallengeDuel,
   startNewMatch,
   summonRandomTower,
+  triggerHeroUltimate,
   updateSimulation,
 } from '../src/core/engine';
 import { createEmptyLayout, TowerSlotGeom } from '../src/core/layout';
@@ -168,6 +169,46 @@ describe('《蜀道守卫》配置完整性与数值平衡验证', () => {
       // 校验 1× 速单局真实耗时处于 165s ~ 320s（约 2.8 ~ 5.3 分钟黄金区间）
       expect(simSeconds).toBeGreaterThanOrEqual(165);
       expect(simSeconds).toBeLessThanOrEqual(320);
+    }
+  });
+
+  it('敌人再多，大招也不能一个接一个地放，而单次威力要远高于普攻', () => {
+    for (const heroId of HERO_ORDER) {
+      const L = createTestLayout();
+      const state = createRuntimeState({ ...DEFAULT_RULES }, L);
+      state.save.selectedHero = heroId;
+      state.save.unlockedHeroes = ['shield', 'ranger', 'mage'];
+      startNewMatch(state, L);
+      beginWaveCombat(state, false, L);
+      while (state.enemies.length === 0) updateSimulation(state, 0.05, L);
+      // A crowd that cannot die, packed around the hero: every hit earns energy from many enemies
+      const model = state.enemies[0];
+      state.enemies = Array.from({ length: 18 }, (_, i) => ({
+        ...model,
+        uid: 9000 + i,
+        lane: (i % 3) as 0 | 1 | 2,
+        x: L.laneCenters[i % 3],
+        y: L.heroY - 40 - i * 6,
+        hp: 1e7,
+        maxHp: 1e7,
+        atk: 0,
+        speed: 0,
+      }));
+      state.spawnQueue = [];
+      const { hero } = state;
+      const casts: number[] = [];
+      for (let t = 0; t < 40; t += 0.05) {
+        updateSimulation(state, 0.05, L);
+        if (hero.ultEnergy >= hero.ultMax) {
+          const health = () => state.enemies.reduce((sum, e) => sum + e.hp, 0);
+          const before = health();
+          triggerHeroUltimate(state, L);
+          casts.push(t);
+          if (heroId === 'shield') expect(before - health()).toBeGreaterThan(hero.atk * 8 * 18);
+        }
+      }
+      expect(casts.length, heroId).toBeGreaterThanOrEqual(2);
+      for (let i = 1; i < casts.length; i++) expect(casts[i] - casts[i - 1], heroId).toBeGreaterThan(7);
     }
   });
 

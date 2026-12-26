@@ -53,6 +53,16 @@ import { drawShape, setShapeView } from './shapeCache';
 import { SpriteMap } from './sprites';
 import { drawTextBlock, fitFont, MIN_FONT_SIZE, setFont, wrapText } from './text';
 import { titleAnchors } from './titleArt';
+import {
+  drawIceBlock,
+  drawShieldDome,
+  drawSkyBolt,
+  drawStunStars,
+  drawUltAir,
+  drawUltBanner,
+  drawUltGround,
+  isBellShown,
+} from './ultFx';
 
 export interface UiActionTarget {
   rect: Rect;
@@ -1055,6 +1065,7 @@ function renderBattleScreen(
 
   // 3. Valley, roads, spawn gates and tower plinths
   drawFieldScene(g, L, state.wave);
+  drawUltGround(g, state, L);
 
   for (let lane = 0; lane < 3; lane++) {
     const cx = L.laneCenters[lane];
@@ -1208,10 +1219,11 @@ function renderBattleScreen(
 
     // 状态圈（冰冻/中毒）
     if (e.freezeTimer > 0) {
-      g.strokeStyle = PALETTE.frostJade;
-      g.lineWidth = 2.5;
-      g.strokeRect(-sz * 0.34, -sz * 0.34, sz * 0.68, sz * 0.68);
-    } else if (e.poisonStacks > 0) {
+      drawIceBlock(g, sz);
+    } else if (e.stunTimer > 0) {
+      drawStunStars(g, -sz * 0.34, sz, nowSec);
+    }
+    if (e.freezeTimer <= 0 && e.poisonStacks > 0) {
       g.fillStyle = PALETTE.poisonMoss;
       g.beginPath();
       g.arc(sz * 0.3, -sz * 0.25, 4, 0, Math.PI * 2);
@@ -1301,12 +1313,8 @@ function renderBattleScreen(
       g.fillRect(-hbw * 0.5, -32, hbw, 5);
       g.fillStyle = PALETTE.hpGreen;
       g.fillRect(-hbw * 0.5, -32, hbw * Math.max(0, hero.hp / Math.max(1, hero.maxHp)), 5);
-      if (hero.shield > 0) {
-        g.strokeStyle = PALETTE.gold;
-        g.lineWidth = 2;
-        g.beginPath();
-        g.arc(0, 0, 24, 0, Math.PI * 2);
-        g.stroke();
+      if (hero.shield > 0 && !isBellShown(state)) {
+        drawShieldDome(g, (hero.shield / Math.max(1, hero.maxHp)) * 2.2, nowSec);
       }
       g.restore();
 
@@ -1345,6 +1353,10 @@ function renderBattleScreen(
   }
   for (const arc of state.arcs) {
     if (arc.points.length < 2) continue;
+    if (arc.branch) {
+      drawSkyBolt(g, arc);
+      continue;
+    }
     g.save();
     g.strokeStyle = arc.color;
     g.lineWidth = 2.6;
@@ -1365,6 +1377,7 @@ function renderBattleScreen(
     g.fill();
     g.restore();
   }
+  drawUltAir(g, state, L, nowSec);
 
   // 备战期“提前开波”战鼓按钮
   if (state.subPhase === 'prep') {
@@ -1474,9 +1487,16 @@ function renderBattleScreen(
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     fitFont(g, f.text, f.size, 220, 'bold');
+    if (f.outlined) {
+      g.strokeStyle = PALETTE.ink;
+      g.lineWidth = 3.4;
+      g.lineJoin = 'round';
+      g.strokeText(f.text, f.x, f.y);
+    }
     g.fillText(f.text, f.x, f.y);
     g.restore();
   }
+  drawUltBanner(g, state, L, sprites);
 
   // 13. 局内模态弹窗（升级三选一 / 10级流派觉醒二选一 / 配方图鉴 / 词缀情报 / 暂停 / 城门复活）
   if (state.battleModal !== 'none') {

@@ -94,6 +94,43 @@ describe('Hit feedback', () => {
     expect(state.hitStop).toBeLessThan(0.25);
   });
 
+  it('shows the first ultimate in full and a quick series without freezing or piling up', () => {
+    const { L, state } = createDuel();
+    const cast = () => {
+      state.hero.ultEnergy = state.hero.ultMax;
+      expect(triggerHeroUltimate(state, L)).toBe(true);
+      return state.ultFx[state.ultFx.length - 1];
+    };
+    expect(cast().grand).toBe(true);
+    for (let i = 0; i < 12; i++) {
+      for (let k = 0; k < 8; k++) updateSimulation(state, STEP, L);
+      expect(cast().grand).toBe(false);
+      expect(state.hitStop).toBe(0);
+      expect(state.ultFx.length).toBeLessThanOrEqual(4);
+    }
+    for (let i = 0; i < 6.5 / STEP; i++) updateSimulation(state, STEP, L);
+    expect(state.ultFx.length).toBe(0);
+    expect(cast().grand).toBe(true);
+  });
+
+  it('keeps one storm turning while the mage casts again, and ends it with the last strike', () => {
+    const { L, state } = createDuel();
+    state.hero.id = 'mage';
+    state.hero.ultEnergy = state.hero.ultMax;
+    triggerHeroUltimate(state, L);
+    const storm = state.ultFx[0];
+    for (let round = 0; round < 5; round++) {
+      for (let i = 0; i < 2 / STEP; i++) updateSimulation(state, STEP, L);
+      expect(state.ultFx[0]).toBe(storm);
+      state.hero.ultEnergy = state.hero.ultMax;
+      triggerHeroUltimate(state, L);
+    }
+    expect(state.arcs.some((a) => !!a.branch) || state.hero.ultActiveTimer > 0).toBe(true);
+    for (let i = 0; i < 6 / STEP; i++) updateSimulation(state, STEP, L);
+    expect(state.hero.ultActiveTimer).toBeLessThanOrEqual(0);
+    expect(state.ultFx.length).toBe(0);
+  });
+
   it('flashes with pauses in between, so a unit under constant fire stays visible', () => {
     const { L, state, enemy } = createDuel();
     enemy.y = L.spawnY + 60;

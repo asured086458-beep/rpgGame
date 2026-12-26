@@ -1,5 +1,14 @@
 import { EnemyUnit, RuntimeState } from './state';
 
+/** How long the picture of each ultimate lasts; the mage's storm goes on as long as it strikes. */
+const ULT_FX_LIFE = { shield: 1.7, ranger: 2, mage: 1.6 };
+/**
+ * A cast this long after the previous one is shown in full. In real seconds, so it stays below the
+ * usual gap of about 8 seconds between two ultimates at double speed as well.
+ */
+const ULT_REST = 3.5;
+const MAX_ULT_FX = 4;
+
 /** How long a hit whitens the unit. */
 export const HURT_FLASH_TIME = 0.14;
 /**
@@ -78,8 +87,58 @@ export function triggerHitStop(state: RuntimeState, seconds: number, shake: numb
   state.shake = Math.max(state.shake, shake);
 }
 
+export function startUltFx(state: RuntimeState): void {
+  const { id, promotion, x, y, inChallenge } = state.hero;
+  const grand = state.ultFxRest <= 0;
+  state.ultFxRest = ULT_REST;
+  // The oldest entry of a mage carries the running storm, so the second oldest makes room
+  if (state.ultFx.length >= MAX_ULT_FX) state.ultFx.splice(1, 1);
+  state.ultFx.push({
+    heroId: id,
+    promotion,
+    grand,
+    seed: Math.floor(Math.random() * 100),
+    x,
+    y,
+    away: inChallenge,
+    age: 0,
+    life: ULT_FX_LIFE[id],
+  });
+  // Freezing and shaking on every cast of a quick series would only feel like stutter
+  if (grand) triggerHitStop(state, 0.1, 0.3);
+  else triggerHitStop(state, 0, 0.1);
+}
+
+/** Jagged bolt from the storm clouds to the ground, with one side branch. */
+export function addSkyBolt(state: RuntimeState, x: number, top: number, y: number, color: string): void {
+  const steps = 7;
+  const lean = (Math.random() - 0.5) * 46;
+  const points: Array<{ x: number; y: number }> = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const jag = i === 0 || i === steps ? 0 : (Math.random() - 0.5) * 22;
+    points.push({ x: x + lean * (1 - t) + jag, y: top + (y - top) * t });
+  }
+  const from = points[2 + Math.floor(Math.random() * 3)];
+  const side = Math.random() < 0.5 ? -1 : 1;
+  const reach = (y - top) * 0.14;
+  const branch = [
+    from,
+    { x: from.x + side * (9 + Math.random() * 8), y: from.y + reach },
+    { x: from.x + side * (16 + Math.random() * 14), y: from.y + reach * 2 },
+  ];
+  state.arcs.push({ points, branch, color, age: 0, life: 0.26 });
+}
+
 /** Ages the purely visual feedback; runs even while combat is frozen or paused. */
 export function updateFeedback(state: RuntimeState, rawDt: number): void {
+  if (state.ultFxRest > 0) state.ultFxRest = Math.max(0, state.ultFxRest - rawDt);
+  for (let i = state.ultFx.length - 1; i >= 0; i--) {
+    const fx = state.ultFx[i];
+    fx.age += rawDt;
+    const carriesStorm = i === 0 && state.hero.ultActiveTimer > 0;
+    if (fx.age >= fx.life && !carriesStorm) state.ultFx.splice(i, 1);
+  }
   for (let i = state.damageNumbers.length - 1; i >= 0; i--) {
     const d = state.damageNumbers[i];
     d.age += rawDt;

@@ -22,8 +22,10 @@ import {
 import {
   addCorpse,
   addDamageNumber,
+  addSkyBolt,
   HURT_FLASH_REST,
   HURT_FLASH_TIME,
+  startUltFx,
   triggerHitStop,
   updateFeedback,
 } from './feedback';
@@ -181,11 +183,12 @@ export function addFloater(
   text: string,
   color: string = PALETTE.ink,
   size = 13,
+  outlined = false,
 ): void {
   if (state.floaters.length >= 36) {
     state.floaters.shift();
   }
-  state.floaters.push({ x, y, text, color, size, age: 0, life: 0.9 });
+  state.floaters.push({ x, y, text, color, size, outlined, age: 0, life: 0.9 });
 }
 
 export function addParticles(
@@ -310,6 +313,7 @@ function createInitialHero(heroId: HeroId, L: LayoutMetrics): HeroRuntime {
     atkCooldown: 0.2,
     shotCount: 0,
     ultEnergy: 35,
+    ultPending: 0,
     ultMax: def.ultEnergyMax,
     ultActiveTimer: 0,
     ultTickTimer: 0,
@@ -376,6 +380,8 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     projectiles: [],
     effects: [],
     arcs: [],
+    ultFx: [],
+    ultFxRest: 0,
     particles: [],
     floaters: [],
     damageNumbers: [],
@@ -588,6 +594,8 @@ export function startNewMatch(
   state.projectiles = [];
   state.effects = [];
   state.arcs = [];
+  state.ultFx = [];
+  state.ultFxRest = 0;
   state.particles = [];
   state.floaters = [];
   state.damageNumbers = [];
@@ -990,47 +998,53 @@ export function beginWaveCombat(state: RuntimeState, early = false, L?: LayoutMe
   sfx.play('drum');
 }
 
+function getUltDamage(state: RuntimeState): number {
+  const bonus = 1 + getCodexBonus(state).ultDmgPct + (hasEquip(state, 'jinglei_seal') ? 0.28 : 0);
+  return Math.round(state.hero.atk * HEROES[state.hero.id].ultPower * bonus);
+}
+
 export function triggerHeroUltimate(state: RuntimeState, L: LayoutMetrics): boolean {
   const hero = state.hero;
   if (hero.respawnTimer > 0 || hero.ultEnergy < hero.ultMax) return false;
   hero.ultEnergy = 0;
+  hero.ultPending = 0;
   // Longer attack pose than an ordinary hit
   hero.recoil = 2;
-  triggerHitStop(state, 0.1, 0.3);
+  startUltFx(state);
   sfx.play('ult');
   haptics.pulse('medium');
   noteGuideAction(state, 'ult');
 
-  const codex = getCodexBonus(state);
-  const ultDmgMult =
-    1 + codex.ultDmgPct + (hasEquip(state, 'jinglei_seal') ? 0.28 : 0);
+  const ultDmg = getUltDamage(state);
 
   if (hero.id === 'shield') {
     const shieldGain = Math.round(hero.maxHp * 0.45 * (1 + getCardStack(state, 'sh_4') * 0.3));
     hero.shield = Math.max(hero.shield, shieldGain);
     const gateHeal = 6 + getCardStack(state, 'sh_4') * 10;
     state.gateHp = Math.min(state.gateMaxHp, state.gateHp + gateHeal);
-    const shockDmg = Math.round(hero.atk * 2.5 * ultDmgMult);
 
     if (hero.inChallenge && state.challenge.active) {
-      damageChallengeBoss(state, shockDmg, L);
+      damageChallengeBoss(state, ultDmg, L);
     }
     for (const e of state.enemies) {
-      applyDamageToEnemy(state, e, shockDmg, 'physical', L, true);
+      applyDamageToEnemy(state, e, ultDmg, 'physical', L, true);
       e.slowTimer = Math.max(e.slowTimer, 3.2);
       e.slowFactor = Math.max(e.slowFactor, 0.4);
-      e.stunTimer = Math.max(e.stunTimer, 0.8);
+      e.stunTimer = Math.max(e.stunTimer, 1.2);
     }
     addParticles(state, hero.x, hero.y, PALETTE.gold, 24, 150);
-    addFloater(state, hero.x, hero.y - 24, `镇关金钟！城门+${gateHeal}`, PALETTE.goldDark, 14);
+    // The banner names the ultimate, so the text only tells what the gate got back
+    const beside = hero.lane === 2 ? -72 : 72;
+    // During a duel a notice covers the usual place
+    const floaterY = hero.inChallenge ? L.heroY - 26 : L.gateY - 14;
+    addFloater(state, hero.x + beside, floaterY, `城门 +${gateHeal}`, PALETTE.mintLight, 15, true);
     return true;
   }
 
   if (hero.id === 'ranger') {
     const arrows = 16 + getCardStack(state, 'rg_4') * 8;
-    const perArrowDmg = Math.round(hero.atk * 0.92 * ultDmgMult);
     if (hero.inChallenge && state.challenge.active) {
-      damageChallengeBoss(state, Math.round(perArrowDmg * arrows * 0.36), L);
+      damageChallengeBoss(state, Math.round(ultDmg * arrows * 0.36), L);
     }
     for (let i = 0; i < arrows; i++) {
       const target =
@@ -1047,7 +1061,7 @@ export function triggerHeroUltimate(state: RuntimeState, L: LayoutMetrics): bool
         ty,
         targetUid: target ? target.uid : null,
         speed: 440 + (i % 4) * 35,
-        damage: perArrowDmg,
+        damage: ultDmg,
         damageType: 'physical',
         splashRadius: 28,
         color: hero.promotion === 'duying' ? PALETTE.poisonMoss : PALETTE.coral,
@@ -1058,7 +1072,6 @@ export function triggerHeroUltimate(state: RuntimeState, L: LayoutMetrics): bool
         fromHero: true,
       });
     }
-    addFloater(state, hero.x, hero.y - 24, '漫天箭雨！', PALETTE.coralDark, 14);
     return true;
   }
 
@@ -1072,9 +1085,6 @@ export function triggerHeroUltimate(state: RuntimeState, L: LayoutMetrics): bool
     for (const e of state.enemies) {
       e.freezeTimer = Math.max(e.freezeTimer, 1.3);
     }
-    addFloater(state, L.W * 0.5, L.heroY - 80, '冰魄封天 · 全场冻结！', PALETTE.frostJade, 15);
-  } else {
-    addFloater(state, hero.x, hero.y - 24, '九霄天雷阵！', PALETTE.goldDark, 14);
   }
   return true;
 }
@@ -1222,6 +1232,37 @@ function spawnEnemyFromItem(state: RuntimeState, item: SpawnQueueItem, L: Layout
   });
 }
 
+/**
+ * Energy flows into the ultimate at most this fast. Without the limit an area attack earns energy
+ * from every enemy it touches, and in a crowd each ultimate would pay for the next one at once.
+ */
+const ULT_CHARGE_PER_S = 9;
+/** Energy that may wait; more is lost, so the bar does not keep filling long after a fight. */
+const ULT_PENDING_MAX = 30;
+
+function getUltChargeBonus(state: RuntimeState): number {
+  return (
+    1 +
+    (hasEquip(state, 'jinglei_seal') ? 0.35 : 0) +
+    getCardStack(state, 'mg_3') * 0.35 +
+    getCardStack(state, 'rg_4') * 0.25
+  );
+}
+
+function earnUltEnergy(state: RuntimeState, amount: number): void {
+  const { hero } = state;
+  hero.ultPending = Math.min(ULT_PENDING_MAX, hero.ultPending + amount);
+}
+
+function flowUltEnergy(state: RuntimeState, dt: number): void {
+  const { hero } = state;
+  if (hero.ultPending <= 0) return;
+  const flow = Math.min(hero.ultPending, ULT_CHARGE_PER_S * dt);
+  hero.ultPending -= flow;
+  // The bonus speeds up the flow itself, so it is worth the same in small and large fights
+  hero.ultEnergy = Math.min(hero.ultMax, hero.ultEnergy + flow * getUltChargeBonus(state));
+}
+
 function applyDamageToEnemy(
   state: RuntimeState,
   enemy: EnemyUnit,
@@ -1311,10 +1352,7 @@ function applyDamageToEnemy(
     addFloater(state, enemy.x, enemy.y - 18, '斩杀！', PALETTE.coralDark, 13);
   }
 
-  if (fromHero) {
-    const chargeGain = 4.2 * (1 + (hasEquip(state, 'jinglei_seal') ? 0.35 : 0) + getCardStack(state, 'mg_3') * 0.35 + getCardStack(state, 'rg_4') * 0.25);
-    state.hero.ultEnergy = Math.min(state.hero.ultMax, state.hero.ultEnergy + chargeGain);
-  }
+  if (fromHero) earnUltEnergy(state, 4.2);
 
   if (enemy.hp <= 0) {
     handleEnemyDeath(state, enemy, L, fromHero);
@@ -1337,8 +1375,12 @@ function handleEnemyDeath(
   state.gold += enemy.rewardGold;
   grantHeroExp(state, enemy.rewardExp);
 
-  const ultBonus = enemy.isBoss ? 35 : enemy.isElite ? 16 : 3.2;
-  state.hero.ultEnergy = Math.min(state.hero.ultMax, state.hero.ultEnergy + ultBonus);
+  if (enemy.isBoss || enemy.isElite) {
+    // A reward for the big kill, so it counts at once
+    state.hero.ultEnergy = Math.min(state.hero.ultMax, state.hero.ultEnergy + (enemy.isBoss ? 35 : 16));
+  } else {
+    earnUltEnergy(state, 3.2);
+  }
 
   addParticles(state, enemy.x, enemy.y, enemy.isElite ? PALETTE.gold : PALETTE.woodLight, enemy.isElite ? 16 : 7);
   addCorpse(state, enemy);
@@ -1451,7 +1493,7 @@ function damageChallengeBoss(
   const box = L.challengeBox;
   addDamageNumber(state, DUEL_BOSS_UID, box.x + box.w - 48, box.y + 32, dmg, { crit, fromHero: true });
   if (crit) sfx.play('crit');
-  state.hero.ultEnergy = Math.min(state.hero.ultMax, state.hero.ultEnergy + 5);
+  earnUltEnergy(state, 5);
 
   if (state.challenge.bossHp <= 0) {
     const boss = CHALLENGE_BOSSES[Math.min(CHALLENGE_BOSSES.length - 1, state.challenge.tierIndex)];
@@ -1784,6 +1826,7 @@ function stepCombat(
 function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetrics): void {
   const hero = state.hero;
   hero.y = L.heroY;
+  flowUltEnergy(state, dt);
   if (hero.recoil > 0) hero.recoil = Math.max(0, hero.recoil - dt * 4);
   if (hero.hurtFlash > 0) hero.hurtFlash = Math.max(0, hero.hurtFlash - dt);
   if (hero.laneBuffTimer > 0) hero.laneBuffTimer = Math.max(0, hero.laneBuffTimer - dt);
@@ -1837,24 +1880,19 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
     const interval = hero.promotion === 'leifa' ? 0.22 : 0.44;
     if (hero.ultTickTimer <= 0) {
       hero.ultTickTimer = interval;
-      const codex = getCodexBonus(state);
-      const strikeDmg = Math.round(
-        hero.atk * (1.25 + codex.ultDmgPct + (hasEquip(state, 'jinglei_seal') ? 0.28 : 0)),
-      );
+      const strikeDmg = getUltDamage(state);
       const targets = [...state.enemies].sort((a, b) => b.y - a.y).slice(0, 3);
+      const boltColor = hero.promotion === 'bingpo' ? PALETTE.frostJade : PALETTE.gold;
       for (const t of targets) {
         applyDamageToEnemy(state, t, strikeDmg, 'magic', L, true);
         t.stunTimer = Math.max(t.stunTimer, 0.38);
-        state.arcs.push({
-          points: [
-            { x: t.x + (Math.random() - 0.5) * 18, y: L.battleTop + 6 },
-            { x: t.x + (Math.random() - 0.5) * 14, y: (L.battleTop + t.y) * 0.5 },
-            { x: t.x, y: t.y },
-          ],
-          color: PALETTE.gold,
-          age: 0,
-          life: 0.18,
-        });
+        addSkyBolt(state, t.x, L.battleTop + 22, t.y + 6, boltColor);
+      }
+      if (targets.length === 0) {
+        // Nobody left to hit: the storm still thunders, into an empty road
+        const roadX = L.laneCenters[Math.floor(Math.random() * 3)] + (Math.random() - 0.5) * 24;
+        const roadY = L.spawnY + 50 + Math.random() * Math.max(0, L.heroY - L.spawnY - 110);
+        addSkyBolt(state, roadX, L.battleTop + 22, roadY, boltColor);
       }
       if (hero.inChallenge && state.challenge.active) {
         damageChallengeBoss(state, strikeDmg, L);

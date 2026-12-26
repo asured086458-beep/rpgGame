@@ -76,6 +76,8 @@ export interface HeroDef {
   ultName: string;
   ultDesc: string;
   ultEnergyMax: number;
+  /** Damage as a multiple of the attack: per shock wave, per arrow or per lightning strike. */
+  ultPower: number;
   passiveDesc: string;
   promotions: [PromotionDef, PromotionDef];
 }

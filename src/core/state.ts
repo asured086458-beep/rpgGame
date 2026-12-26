@@ -161,7 +161,29 @@ export interface ImpactEffect {
 
 export interface LightningArc {
   points: Array<{ x: number; y: number }>;
+  /** Set on bolts of an ultimate: a side branch, and a much heavier look. */
+  branch?: Array<{ x: number; y: number }>;
   color: string;
+  age: number;
+  life: number;
+}
+
+/** Picture of one cast of an ultimate; decoration only, the damage never depends on it. */
+export interface UltFx {
+  heroId: HeroId;
+  /**
+   * First cast after a rest, shown with banner and darker field. Late in a match ultimates follow
+   * each other every second; those casts get a lighter picture.
+   */
+  grand: boolean;
+  /** Varies the places of arrows, cracks and crystals between casts. */
+  seed: number;
+  promotion: PromotionId | null;
+  /** Where the hero stood; the effects start here even if the hero changes lanes. */
+  x: number;
+  y: number;
+  /** Cast from inside the challenge gate, so the hero is not on the field. */
+  away: boolean;
   age: number;
   life: number;
 }
@@ -182,6 +204,8 @@ export interface Floater {
   y: number;
   text: string;
   color: string;
+  /** Dark rim for light text that has to be readable on any ground. */
+  outlined: boolean;
   size: number;
   age: number;
   life: number;
@@ -235,6 +259,8 @@ export interface HeroRuntime {
   atkCooldown: number;
   shotCount: number;
   ultEnergy: number;
+  /** Energy earned by hits and kills that still has to flow into ultEnergy. */
+  ultPending: number;
   ultMax: number;
   ultActiveTimer: number;
   ultTickTimer: number;
@@ -357,6 +383,9 @@ export interface RuntimeState {
   projectiles: Projectile[];
   effects: ImpactEffect[];
   arcs: LightningArc[];
+  ultFx: UltFx[];
+  /** Seconds until a cast counts as the first after a rest again; see UltFx.grand. */
+  ultFxRest: number;
   particles: Particle[];
   floaters: Floater[];
   damageNumbers: DamageNumber[];
