@@ -300,10 +300,23 @@ const NOTICE_MS = 2500;
         break;
       case 'open_title_modal':
         state.titleModal = (payload as RuntimeState['titleModal']) || 'none';
+        if (state.titleModal === 'codex') state.codexTab = 'equip';
         sfx.play('tap');
         break;
       case 'close_title_modal':
         state.titleModal = 'none';
+        sfx.play('tap');
+        break;
+      case 'set_codex_tab':
+        state.codexTab = payload === 'tower' ? 'tower' : 'equip';
+        sfx.play('tap');
+        break;
+      case 'set_affix_tab':
+        state.affixTab = payload === 'tower' ? 'tower' : 'affix';
+        sfx.play('tap');
+        break;
+      case 'close_tower_info':
+        state.selectedTowerSlot = null;
         sfx.play('tap');
         break;
       case 'pick_hero':
@@ -472,7 +485,10 @@ const NOTICE_MS = 2500;
         if (openBattleModal(state, 'forge')) sfx.play('tap');
         break;
       case 'open_affix_modal':
-        if (openBattleModal(state, 'affix')) sfx.play('tap');
+        if (openBattleModal(state, 'affix')) {
+          state.affixTab = 'affix';
+          sfx.play('tap');
+        }
         break;
       case 'open_pause':
         if (openBattleModal(state, 'pause')) sfx.play('tap');
@@ -654,12 +670,21 @@ const NOTICE_MS = 2500;
       return true;
     }
 
-    // 4. 点任意空塔位快捷召唤
+    // 4. 点任意空塔位快捷召唤（若当前打开了塔浮卡则先收起浮卡，避免误花金币）
     for (const slot of L.towerSlots) {
       if (pointInRect(pt.x, pt.y, slot, 2) && !state.towers[slot.index]) {
+        if (state.selectedTowerSlot !== null) {
+          state.selectedTowerSlot = null;
+          sfx.play('tap');
+          return true;
+        }
         summonRandomTower(state, L, false);
         return true;
       }
+    }
+    if (state.selectedTowerSlot !== null) {
+      state.selectedTowerSlot = null;
+      return true;
     }
     return false;
   }
@@ -706,6 +731,16 @@ const NOTICE_MS = 2500;
         }
       }
       switchHeroLane(state, nearest, L);
+      return;
+    }
+
+    // 短点已建防御塔（未拖拽）：切换该塔的精简特性浮卡
+    const movedDist = Math.hypot(pt.x - drag.startX, pt.y - drag.startY);
+    const originSlot = L.towerSlots[drag.fromSlotIndex];
+    if (movedDist < 10 && originSlot && pointInRect(pt.x, pt.y, originSlot, 6)) {
+      state.selectedTowerSlot =
+        state.selectedTowerSlot === drag.fromSlotIndex ? null : drag.fromSlotIndex;
+      sfx.play('tap');
       return;
     }
 

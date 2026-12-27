@@ -16,7 +16,7 @@ import {
   TALENTS,
   WEEKLY_GOALS,
 } from '../config/progression';
-import { TOWERS } from '../config/towers';
+import { TOWER_ORDER, TOWERS } from '../config/towers';
 import { AFFIXES, buildWaveDef, CHALLENGE_BOSSES, DIFFICULTIES, getFrenzy } from '../config/waves';
 import {
   canRefine,
@@ -24,8 +24,10 @@ import {
   getAbandonMerit,
   getCraftableEquips,
   getCurrentSummonCost,
+  getHeroTowerBuffForSlot,
   getRefineCost,
   getSellRefundRatio,
+  getTowerLiveStats,
   hasEquip,
   hasEquipSet,
 } from '../core/engine';
@@ -619,39 +621,48 @@ function renderTitleModal(
       const unlocked = state.save.unlockedHeroes.includes(hid);
       const selected = (state.trialHeroId || state.save.selectedHero) === hid;
       const row: Rect = { x: card.x + 10, y: card.y + 50 + idx * step, w: card.w - 20, h: step - 8 };
-      const btnY = row.y + row.h - 47;
+      const btnH = 34;
+      const btnY = row.y + row.h - btnH - 6;
       drawToyCard(g, row, selected ? PALETTE.goldSoft : PALETTE.creamSoft, PALETTE.wood, 10, 2);
 
       g.save();
-      g.translate(row.x + 42, row.y + 62);
-      drawCharacterSlot(g, def.slotKey, 68, sprites[def.slotKey] || null);
+      g.translate(row.x + 40, row.y + 56);
+      drawCharacterSlot(g, def.slotKey, 64, sprites[def.slotKey] || null);
       g.restore();
 
+      const textX = row.x + 78;
+      const textW = row.w - 86;
       g.fillStyle = PALETTE.ink;
       g.textAlign = 'left';
-      fitFont(g, `${def.name}（${def.attrLabel}）`, 14, row.w - 100, 'bold');
-      g.fillText(`${def.name}（${def.attrLabel}）`, row.x + 84, row.y + 16);
+      fitFont(g, `${def.name}（${def.attrLabel} · 阻挡${def.blockCap}）`, 13, textW, 'bold');
+      g.fillText(`${def.name}（${def.attrLabel} · 阻挡${def.blockCap}）`, textX, row.y + 14);
 
       g.fillStyle = PALETTE.woodDark;
-      fitFont(g, `定位：${def.roleTag} · 阻挡${def.blockCap}`, 11.5, row.w - 94, '600');
-      g.fillText(`定位：${def.roleTag} · 阻挡${def.blockCap}`, row.x + 84, row.y + 34);
+      const pLines = drawTextBlock(g, `特性：${def.passiveDesc}`, textX, row.y + 28, textW, {
+        size: 10.5,
+        lineHeight: 13,
+      });
+      const ultY = row.y + 30 + pLines * 13;
+      g.fillStyle = PALETTE.inkSoft;
       const ultLines = drawTextBlock(
         g,
         `大招【${def.ultName}】：${def.ultDesc}`,
-        row.x + 84,
-        row.y + 50,
-        row.w - 94,
-        { lineHeight: 14 },
+        textX,
+        ultY,
+        textW,
+        { size: 10.5, lineHeight: 13 },
       );
-      const promoText = `10级觉醒：${def.promotions[0].name} / ${def.promotions[1].name}`;
-      fitFont(g, promoText, 11.5, row.w - 94, 'bold');
-      g.fillText(promoText, row.x + 84, row.y + 52 + ultLines * 14);
+      const promoY = Math.min(btnY - 9, ultY + ultLines * 13 + 3);
+      g.fillStyle = PALETTE.coralDark;
+      const promoText = `10级觉醒：${def.promotions[0].name}(${def.promotions[0].tag}) / ${def.promotions[1].name}(${def.promotions[1].tag})`;
+      fitFont(g, promoText, 10.5, textW, 'bold');
+      g.fillText(promoText, textX, promoY);
 
       if (unlocked) {
         drawToyButton(
           g,
           hits,
-          { x: row.x + 84, y: btnY, w: 132, h: 40 },
+          { x: textX, y: btnY, w: 132, h: btnH },
           selected ? '✓ 当前挂帅' : '选为出战英雄',
           'pick_hero',
           {
@@ -664,7 +675,7 @@ function renderTitleModal(
         drawToyButton(
           g,
           hits,
-          { x: row.x + 84, y: btnY, w: 132, h: 40 },
+          { x: textX, y: btnY, w: 134, h: btnH },
           `功勋解锁 (${def.unlockCost})`,
           'unlock_hero',
           {
@@ -672,20 +683,20 @@ function renderTitleModal(
             fill: state.save.merit >= def.unlockCost ? PALETTE.coral : PALETTE.slateLight,
             disabled: state.save.merit < def.unlockCost,
             subLabel: `或通关难${def.unlockDifficulty}直解`,
-            fontSize: 11.5,
+            fontSize: 11,
           },
         );
         drawToyButton(
           g,
           hits,
-          { x: row.x + 224, y: btnY, w: 106, h: 40 },
+          { x: textX + 140, y: btnY, w: 104, h: btnH },
           state.trialHeroId === hid ? '✓已选试玩' : '限免试玩1局',
           'trial_hero',
           {
             payload: hid,
             fill: PALETTE.gold,
             textColor: PALETTE.ink,
-            fontSize: 11.5,
+            fontSize: 11,
           },
         );
       }
@@ -810,20 +821,56 @@ function renderTitleModal(
     return;
   }
 
-  // 图鉴与每日悬赏
+  // 图鉴与每日悬赏：顶部双页签切换（兵符悬赏 / 机关塔图鉴）
+  const tabY = card.y + 46;
+  const tabW = (card.w - 28) * 0.5;
+  drawToyButton(
+    g,
+    hits,
+    { x: card.x + 10, y: tabY, w: tabW, h: 30 },
+    '兵符与悬赏',
+    'set_codex_tab',
+    {
+      payload: 'equip',
+      fill: state.codexTab === 'equip' ? PALETTE.coral : PALETTE.canvas,
+      textColor: state.codexTab === 'equip' ? PALETTE.creamSoft : PALETTE.ink,
+      fontSize: 12,
+      radius: 8,
+    },
+  );
+  drawToyButton(
+    g,
+    hits,
+    { x: card.x + 18 + tabW, y: tabY, w: tabW, h: 30 },
+    '机关塔图鉴 (1/3/5★)',
+    'set_codex_tab',
+    {
+      payload: 'tower',
+      fill: state.codexTab === 'tower' ? PALETTE.coral : PALETTE.canvas,
+      textColor: state.codexTab === 'tower' ? PALETTE.creamSoft : PALETTE.ink,
+      fontSize: 12,
+      radius: 8,
+    },
+  );
+
+  if (state.codexTab === 'tower') {
+    renderTowerCodexList(g, { x: card.x + 10, y: tabY + 38, w: card.w - 20, h: card.h - 92 }, sprites);
+    return;
+  }
+
   g.fillStyle = PALETTE.ink;
   g.textAlign = 'left';
   fitFont(
     g,
     `兵符收集图鉴（已点亮 ${state.save.equipCodex.length}/6 件永久属性）`,
-    12.5,
+    12,
     card.w - 24,
     'bold',
   );
   g.fillText(
     `兵符收集图鉴（已点亮 ${state.save.equipCodex.length}/6 件永久属性）`,
     card.x + 12,
-    card.y + 52,
+    tabY + 42,
   );
 
   EQUIP_ORDER.forEach((eqId, idx) => {
@@ -831,30 +878,30 @@ function renderTitleModal(
     const lit = state.save.equipCodex.includes(eqId);
     const box: Rect = {
       x: card.x + 10 + (idx % 2) * ((card.w - 26) / 2 + 6),
-      y: card.y + 66 + Math.floor(idx / 2) * 81,
+      y: tabY + 54 + Math.floor(idx / 2) * 72,
       w: (card.w - 26) / 2,
-      h: 76,
+      h: 67,
     };
     drawToyCard(g, box, lit ? PALETTE.goldSoft : PALETTE.creamSoft, PALETTE.wood, 8, 1);
     g.fillStyle = lit ? PALETTE.ink : PALETTE.inkSoft;
     g.textAlign = 'left';
-    fitFont(g, `${lit ? '★' : '☆'} ${eq.name}`, 12, box.w - 14, 'bold');
-    g.fillText(`${lit ? '★' : '☆'} ${eq.name}`, box.x + 8, box.y + 15);
-    drawTextBlock(g, eq.desc, box.x + 8, box.y + 32, box.w - 14, { lineHeight: 14 });
+    fitFont(g, `${lit ? '★' : '☆'} ${eq.name}`, 11.5, box.w - 14, 'bold');
+    g.fillText(`${lit ? '★' : '☆'} ${eq.name}`, box.x + 8, box.y + 13);
+    drawTextBlock(g, eq.desc, box.x + 8, box.y + 28, box.w - 14, { size: 10.5, lineHeight: 13 });
     g.fillStyle = lit ? PALETTE.mintForest : PALETTE.inkSoft;
     const bonusText = eq.codexBonusDesc.replace('图鉴永久：', '永久 ');
-    fitFont(g, bonusText, 11.5, box.w - 14, 'bold');
-    g.fillText(bonusText, box.x + 8, box.y + 64);
+    fitFont(g, bonusText, 10.5, box.w - 14, 'bold');
+    g.fillText(bonusText, box.x + 8, box.y + 57);
   });
 
   // 每日军资悬赏（IAA留口，无体力墙）
-  const dailyY = card.y + 312;
-  const dailyBox: Rect = { x: card.x + 10, y: dailyY, w: card.w - 20, h: 84 };
+  const dailyY = tabY + 272;
+  const dailyBox: Rect = { x: card.x + 10, y: dailyY, w: card.w - 20, h: 78 };
   drawToyCard(g, dailyBox, PALETTE.creamSoft, PALETTE.wood, 10, 2);
   g.fillStyle = PALETTE.ink;
   g.textAlign = 'left';
-  fitFont(g, '每日守关军资补给（无体力限制 · 随时畅玩）', 12.5, dailyBox.w - 24, 'bold');
-  g.fillText('每日守关军资补给（无体力限制 · 随时畅玩）', dailyBox.x + 12, dailyBox.y + 16);
+  fitFont(g, '每日守关军资补给（无体力限制 · 随时畅玩）', 12, dailyBox.w - 24, 'bold');
+  g.fillText('每日守关军资补给（无体力限制 · 随时畅玩）', dailyBox.x + 12, dailyBox.y + 14);
 
   const today = getDailyKey();
   const claimedFree = state.save.dailyClaims.free === today;
@@ -863,14 +910,14 @@ function renderTitleModal(
   drawToyButton(
     g,
     hits,
-    { x: dailyBox.x + 12, y: dailyBox.y + 30, w: (dailyBox.w - 32) * 0.48, h: 46 },
+    { x: dailyBox.x + 12, y: dailyBox.y + 26, w: (dailyBox.w - 32) * 0.48, h: 44 },
     claimedFree ? '今日已签到' : '每日签到 +40功勋',
     'claim_daily_free',
     {
       fill: PALETTE.mintForest,
       disabled: claimedFree,
       subLabel: '免费直领',
-      fontSize: 12,
+      fontSize: 11.5,
     },
   );
   drawToyButton(
@@ -878,9 +925,9 @@ function renderTitleModal(
     hits,
     {
       x: dailyBox.x + 20 + (dailyBox.w - 32) * 0.48,
-      y: dailyBox.y + 30,
+      y: dailyBox.y + 26,
       w: (dailyBox.w - 32) * 0.52,
-      h: 46,
+      h: 44,
     },
     claimedAd ? '今日补给已领' : '军资大礼 +90功勋',
     'claim_daily_ad',
@@ -888,11 +935,52 @@ function renderTitleModal(
       fill: PALETTE.coral,
       disabled: claimedAd,
       subLabel: '首发限免 / 激励视频',
-      fontSize: 12,
+      fontSize: 11.5,
     },
   );
 
-  drawWeeklyGoals(g, state, hits, { x: dailyBox.x, y: dailyBox.y + dailyBox.h + 6, w: dailyBox.w, h: 146 });
+  drawWeeklyGoals(g, state, hits, { x: dailyBox.x, y: dailyBox.y + dailyBox.h + 6, w: dailyBox.w, h: Math.min(144, card.y + card.h - (dailyBox.y + dailyBox.h + 12)) });
+}
+
+function renderTowerCodexList(
+  g: CanvasRenderingContext2D,
+  area: Rect,
+  sprites: SpriteMap,
+): void {
+  const step = Math.floor(area.h / TOWER_ORDER.length);
+  const rowH = Math.max(58, step - 5);
+  TOWER_ORDER.forEach((tid, idx) => {
+    const def = TOWERS[tid];
+    const box: Rect = { x: area.x, y: area.y + idx * step, w: area.w, h: rowH };
+    drawToyCard(g, box, PALETTE.creamSoft, PALETTE.wood, 8, 1);
+
+    g.save();
+    g.translate(box.x + 25, box.y + box.h * 0.5);
+    drawCharacterSlot(g, def.slotKey, 40, sprites[def.slotKey] || null, { star: 3 });
+    g.restore();
+
+    const tx = box.x + 50;
+    const tw = box.w - 56;
+    const typeTag = `${def.damageType === 'physical' ? '物理' : '法术'}${def.canHitAir ? '·对空' : '·对地'}`;
+    g.fillStyle = PALETTE.ink;
+    g.textAlign = 'left';
+    fitFont(g, `${def.name}（${typeTag} · ${def.roleTag}）`, 11.5, tw, 'bold');
+    g.fillText(`${def.name}（${typeTag} · ${def.roleTag}）`, tx, box.y + 12);
+
+    g.fillStyle = PALETTE.woodDark;
+    fitFont(g, def.basePerk, 10, tw, '600');
+    g.fillText(def.basePerk, tx, box.y + 26);
+
+    g.fillStyle = PALETTE.coralDark;
+    fitFont(g, def.star3Perk, 10, tw, '600');
+    g.fillText(def.star3Perk, tx, box.y + 40);
+
+    if (rowH >= 60) {
+      g.fillStyle = PALETTE.goldDark;
+      fitFont(g, def.star5Perk, 10, tw, 'bold');
+      g.fillText(def.star5Perk, tx, box.y + 54);
+    }
+  });
 }
 
 function drawWeeklyGoals(
@@ -1114,6 +1202,19 @@ function renderBattleScreen(
       roundRectPath(g, slot.x, slot.y, slot.w, slot.h, 8);
       g.fill();
       g.stroke();
+    } else if (inst && state.selectedTowerSlot === slot.index && !state.drag) {
+      g.fillStyle = 'rgba(255, 232, 168, 0.45)';
+      g.strokeStyle = PALETTE.coral;
+      g.lineWidth = 2.2;
+      roundRectPath(g, slot.x, slot.y, slot.w, slot.h, 8);
+      g.fill();
+      g.stroke();
+    } else if (inst && getHeroTowerBuffForSlot(state, slot.coveredLanes).commanded) {
+      // 重甲盾卫坐镇同道号令微光框
+      g.strokeStyle = 'rgba(255, 197, 61, 0.85)';
+      g.lineWidth = 2;
+      roundRectPath(g, slot.x + 1, slot.y + 1, slot.w - 2, slot.h - 2, 8);
+      g.stroke();
     }
 
     if (!inst) {
@@ -1151,9 +1252,14 @@ function renderBattleScreen(
     // 星级徽章与短名
     const badge: Rect = { x: slot.x + 4, y: slot.y + slot.h - 15, w: slot.w - 8, h: 13 };
     drawShape(g, `stars|${inst.star}`, badge, (c, b) => {
-      c.fillStyle = inst.star >= 3 ? PALETTE.coral : PALETTE.woodDark;
+      c.fillStyle = inst.star >= 5 ? PALETTE.goldDark : inst.star >= 3 ? PALETTE.coral : PALETTE.woodDark;
       roundRectPath(c, b.x, b.y, b.w, b.h, 4);
       c.fill();
+      if (inst.star >= 5) {
+        c.strokeStyle = PALETTE.gold;
+        c.lineWidth = 1.2;
+        c.stroke();
+      }
       c.fillStyle = inst.star >= 3 ? PALETTE.gold : PALETTE.creamSoft;
       c.textAlign = 'center';
       c.textBaseline = 'middle';
@@ -1178,8 +1284,17 @@ function renderBattleScreen(
     }
   }
 
-  // 5. 兵营驻道卫兵（支持出帐跑步与近战挥砍 2×2 序列帧）
+  // 5. 兵营驻道卫兵（支持出帐跑步、5★统领金环与近战挥砍 2×2 序列帧）
   for (const s of state.soldiers) {
+    if (s.commander) {
+      g.save();
+      g.strokeStyle = PALETTE.gold;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.ellipse(s.x, s.y + 10, 14, 5.5, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+    }
     const soldierKey = s.elite ? 'soldier_elite' : 'soldier_guard';
     drawBarracksSoldier(
       g,
@@ -1217,17 +1332,56 @@ function renderBattleScreen(
       swayAngle: pose.swayAngle,
     });
 
-    // 状态圈（冰冻/中毒）
+    // 状态圈（冰冻/眩晕/寒气层数/中毒/五行符印/物理碎甲/游侠专注准星）
     if (e.freezeTimer > 0) {
       drawIceBlock(g, sz);
     } else if (e.stunTimer > 0) {
       drawStunStars(g, -sz * 0.34, sz, nowSec);
     }
+    if (e.freezeTimer <= 0 && e.chillStacks > 0) {
+      g.fillStyle = PALETTE.frostJade;
+      g.strokeStyle = PALETTE.slateDark;
+      g.lineWidth = 1;
+      for (let cs = 0; cs < Math.min(3, e.chillStacks); cs++) {
+        g.beginPath();
+        g.arc(-sz * 0.28 + cs * 6, sz * 0.34, 2.6, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+      }
+    }
     if (e.freezeTimer <= 0 && e.poisonStacks > 0) {
-      g.fillStyle = PALETTE.poisonMoss;
+      g.fillStyle = e.poisonCorrode && e.poisonStacks >= e.poisonMaxStacks ? PALETTE.gold : PALETTE.poisonMoss;
       g.beginPath();
       g.arc(sz * 0.3, -sz * 0.25, 4, 0, Math.PI * 2);
       g.fill();
+    }
+    if (e.runeMarkTimer > 0) {
+      // 玄雷方士五行符印小菱徽
+      g.fillStyle = PALETTE.coral;
+      g.strokeStyle = PALETTE.gold;
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(-sz * 0.3, -sz * 0.32);
+      g.lineTo(-sz * 0.2, -sz * 0.22);
+      g.lineTo(-sz * 0.3, -sz * 0.12);
+      g.lineTo(-sz * 0.4, -sz * 0.22);
+      g.closePath();
+      g.fill();
+      g.stroke();
+    }
+    if (e.physVulnTimer > 0) {
+      g.fillStyle = PALETTE.coral;
+      g.beginPath();
+      g.arc(sz * 0.3, sz * 0.22, 2.8, 0, Math.PI * 2);
+      g.fill();
+    }
+    if (hero.id === 'ranger' && hero.focusTargetUid === e.uid && hero.focusStacks >= 2) {
+      const fr = sz * 0.44;
+      g.strokeStyle = PALETTE.gold;
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.arc(0, 0, fr, 0, Math.PI * 2);
+      g.stroke();
     }
 
     // 血条与护盾条
@@ -1315,6 +1469,19 @@ function renderBattleScreen(
       g.fillRect(-hbw * 0.5, -32, hbw * Math.max(0, hero.hp / Math.max(1, hero.maxHp)), 5);
       if (hero.shield > 0 && !isBellShown(state)) {
         drawShieldDome(g, (hero.shield / Math.max(1, hero.maxHp)) * 2.2, nowSec);
+      }
+      if (hero.id === 'ranger' && hero.guaranteedCrit) {
+        g.fillStyle = PALETTE.gold;
+        g.strokeStyle = PALETTE.ink;
+        g.lineWidth = 1.4;
+        g.beginPath();
+        g.moveTo(0, -45);
+        g.lineTo(5, -39);
+        g.lineTo(0, -33);
+        g.lineTo(-5, -39);
+        g.closePath();
+        g.fill();
+        g.stroke();
       }
       g.restore();
 
@@ -1478,6 +1645,16 @@ function renderBattleScreen(
     });
   }
 
+  // 短点已建防御塔的特性精简浮卡（位于反向战场半区，绝不遮挡所选塔与底部操作坞）
+  if (
+    state.selectedTowerSlot !== null &&
+    !state.drag &&
+    state.battleModal === 'none' &&
+    !guideView
+  ) {
+    renderTowerInfoCard(g, state, L, hits);
+  }
+
   // 飘字置顶
   for (const d of state.damageNumbers) drawDamageNumber(g, d);
   for (const f of state.floaters) {
@@ -1502,6 +1679,76 @@ function renderBattleScreen(
   if (state.battleModal !== 'none') {
     renderBattleModal(g, state, L, hits, sprites);
   }
+}
+
+function renderTowerInfoCard(
+  g: CanvasRenderingContext2D,
+  state: RuntimeState,
+  L: LayoutMetrics,
+  hits: UiActionTarget[],
+): void {
+  const idx = state.selectedTowerSlot;
+  if (idx === null) return;
+  const inst = state.towers[idx];
+  const slot = L.towerSlots[idx];
+  if (!inst || !slot) {
+    state.selectedTowerSlot = null;
+    return;
+  }
+  const def = TOWERS[inst.id];
+  const live = getTowerLiveStats(state, idx, L);
+  const cardH = 114;
+  // 浮卡置于远离所选塔的另一半战场，确保既能看清该塔又不遮挡底部操作坞
+  const cardY =
+    slot.row === 0
+      ? Math.max(L.battleTop + 8, L.heroY - cardH - 22)
+      : L.battleTop + 8;
+  const box: Rect = { x: 12, y: cardY, w: L.W - 24, h: cardH };
+  drawToyCard(g, box, PALETTE.cream, PALETTE.coral, 11, 3);
+
+  const buffs: string[] = [];
+  if (live?.commanded) buffs.push('号令↑');
+  if (live?.qilinBuff) buffs.push('疾火↑');
+  if (slot.coveredLanes.length === 1 && inst.id !== 'barracks') buffs.push('单道+12%');
+  const typeStr = `${def.damageType === 'physical' ? '物理' : '法术'}${def.canHitAir ? '·对空' : '·对地'}`;
+  const header = `${'★'.repeat(inst.star)} ${def.name}（${typeStr}）`;
+
+  g.fillStyle = PALETTE.ink;
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+  fitFont(g, header, 12.5, box.w - 60, 'bold');
+  g.fillText(header, box.x + 10, box.y + 15);
+
+  const statLine = live
+    ? `${inst.id === 'barracks' ? '卫兵攻' : '攻击'} ${live.atk} · ${inst.id === 'barracks' ? '出兵' : '间隔'} ${live.interval.toFixed(2)}s${buffs.length > 0 ? ` · ${buffs.join(' ')}` : ''}`
+    : def.roleTag;
+  g.fillStyle = PALETTE.woodDark;
+  fitFont(g, statLine, 10.5, box.w - 60, '600');
+  g.fillText(statLine, box.x + 10, box.y + 32);
+
+  drawToyButton(
+    g,
+    hits,
+    { x: box.x + box.w - 46, y: box.y + 6, w: 38, h: 24 },
+    '收起',
+    'close_tower_info',
+    { fill: PALETTE.canvas, textColor: PALETTE.ink, fontSize: 10.5, radius: 6 },
+  );
+
+  const perkW = box.w - 20;
+  g.fillStyle = PALETTE.ink;
+  fitFont(g, `✓ ${def.basePerk}`, 10.5, perkW, '600');
+  g.fillText(`✓ ${def.basePerk}`, box.x + 10, box.y + 52);
+
+  const has3 = inst.star >= 3;
+  g.fillStyle = has3 ? PALETTE.coralDark : PALETTE.inkSoft;
+  fitFont(g, `${has3 ? '✓' : '○'} ${def.star3Perk}`, 10.5, perkW, has3 ? 'bold' : 'normal');
+  g.fillText(`${has3 ? '✓' : '○'} ${def.star3Perk}`, box.x + 10, box.y + 73);
+
+  const has5 = inst.star >= 5;
+  g.fillStyle = has5 ? PALETTE.goldDark : PALETTE.inkSoft;
+  fitFont(g, `${has5 ? '✓' : '○'} ${def.star5Perk}`, 10.5, perkW, has5 ? 'bold' : 'normal');
+  g.fillText(`${has5 ? '✓' : '○'} ${def.star5Perk}`, box.x + 10, box.y + 94);
 }
 
 function renderChallengeCabin(
@@ -1920,24 +2167,75 @@ function renderBattleModal(
   }
 
   if (state.battleModal === 'affix') {
-    const card: Rect = { x: 16, y: L.hudTop + 20, w: L.W - 32, h: 430 };
+    const card: Rect = { x: 14, y: L.hudTop + 12, w: L.W - 28, h: Math.min(486, L.safeBottom - L.hudTop - 24) };
     drawToyCard(g, card, PALETTE.cream, PALETTE.woodDark, 14, 5);
     g.fillStyle = PALETTE.ink;
     g.textAlign = 'left';
-    fitFont(g, '敌军七大词缀克制图鉴', 15, card.w - 84, 'bold');
-    g.fillText('敌军七大词缀克制图鉴', card.x + 14, card.y + 24);
+    fitFont(
+      g,
+      state.affixTab === 'tower' ? '六大机关塔特性（1★/3★/5★）' : '敌军七大词缀克制图鉴',
+      14.5,
+      card.w - 84,
+      'bold',
+    );
+    g.fillText(
+      state.affixTab === 'tower' ? '六大机关塔特性（1★/3★/5★）' : '敌军七大词缀克制图鉴',
+      card.x + 14,
+      card.y + 24,
+    );
     drawToyButton(
       g,
       hits,
-      { x: card.x + card.w - 72, y: card.y + 6, w: 62, h: 36 },
+      { x: card.x + card.w - 72, y: card.y + 6, w: 62, h: 34 },
       '关闭',
       'close_battle_modal',
       { fill: PALETTE.canvas, textColor: PALETTE.ink, fontSize: 12 },
     );
 
+    const tabY = card.y + 44;
+    const tabW = (card.w - 28) * 0.5;
+    drawToyButton(
+      g,
+      hits,
+      { x: card.x + 10, y: tabY, w: tabW, h: 28 },
+      '敌军词缀',
+      'set_affix_tab',
+      {
+        payload: 'affix',
+        fill: state.affixTab === 'affix' ? PALETTE.coral : PALETTE.canvas,
+        textColor: state.affixTab === 'affix' ? PALETTE.creamSoft : PALETTE.ink,
+        fontSize: 12,
+        radius: 8,
+      },
+    );
+    drawToyButton(
+      g,
+      hits,
+      { x: card.x + 18 + tabW, y: tabY, w: tabW, h: 28 },
+      '机关塔特性',
+      'set_affix_tab',
+      {
+        payload: 'tower',
+        fill: state.affixTab === 'tower' ? PALETTE.coral : PALETTE.canvas,
+        textColor: state.affixTab === 'tower' ? PALETTE.creamSoft : PALETTE.ink,
+        fontSize: 12,
+        radius: 8,
+      },
+    );
+
+    if (state.affixTab === 'tower') {
+      renderTowerCodexList(
+        g,
+        { x: card.x + 10, y: tabY + 36, w: card.w - 20, h: card.h - 86 },
+        sprites,
+      );
+      return;
+    }
+
+    const rowStep = Math.floor((card.h - 88) / 7);
     (Object.keys(AFFIXES) as AffixId[]).forEach((aid, idx) => {
       const af = AFFIXES[aid];
-      const ry = card.y + 58 + idx * 50;
+      const ry = tabY + 50 + idx * rowStep;
       g.fillStyle = af.color;
       roundRectPath(g, card.x + 14, ry - 10, 44, 22, 6);
       g.fill();
@@ -1948,7 +2246,7 @@ function renderBattleModal(
 
       g.fillStyle = PALETTE.ink;
       g.textAlign = 'left';
-      drawTextBlock(g, af.desc, card.x + 68, ry + 1, card.w - 80, { size: 12, anchor: 'middle' });
+      drawTextBlock(g, af.desc, card.x + 68, ry + 1, card.w - 80, { size: 11.5, anchor: 'middle' });
     });
     return;
   }

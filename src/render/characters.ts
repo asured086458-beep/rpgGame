@@ -1341,6 +1341,62 @@ export function drawImpactEffectItem(g: CanvasRenderingContext2D, eff: ImpactEff
     return;
   }
 
+  if (eff.kind === 'shield_slam') {
+    g.globalAlpha = alpha * 0.9;
+    const r = eff.radius * (0.3 + prog * 0.85);
+    g.strokeStyle = eff.color;
+    g.lineWidth = Math.max(1.8, 5.5 * alpha);
+    g.beginPath();
+    g.ellipse(eff.x, eff.y + 8, r, r * 0.56, 0, 0, TAU);
+    g.stroke();
+    g.strokeStyle = PALETTE.creamSoft;
+    g.lineWidth = Math.max(1, 2.2 * alpha);
+    g.beginPath();
+    g.ellipse(eff.x, eff.y + 8, r * 0.72, r * 0.4, 0, 0, TAU);
+    g.stroke();
+    g.restore();
+    return;
+  }
+
+  if (eff.kind === 'poison_burst') {
+    g.globalAlpha = alpha * 0.88;
+    const r = eff.radius * (0.3 + prog * 0.8);
+    g.fillStyle = PALETTE.poisonMoss;
+    g.beginPath();
+    g.arc(eff.x, eff.y, r * 0.48, 0, TAU);
+    g.fill();
+    g.strokeStyle = PALETTE.mint;
+    g.lineWidth = Math.max(1.5, 4 * alpha);
+    g.beginPath();
+    g.arc(eff.x, eff.y, r, 0, TAU);
+    g.stroke();
+    g.restore();
+    return;
+  }
+
+  if (eff.kind === 'rune_burst') {
+    g.translate(eff.x, eff.y);
+    g.rotate(prog * 1.4);
+    g.globalAlpha = alpha * 0.9;
+    const r = eff.radius * (0.45 + prog * 0.7);
+    g.strokeStyle = eff.color;
+    g.lineWidth = Math.max(1.4, 3.2 * alpha);
+    g.beginPath();
+    g.moveTo(0, -r);
+    g.lineTo(r, 0);
+    g.lineTo(0, r);
+    g.lineTo(-r, 0);
+    g.closePath();
+    g.stroke();
+    g.strokeStyle = PALETTE.gold;
+    g.lineWidth = Math.max(1, 2 * alpha);
+    g.beginPath();
+    g.arc(0, 0, r * 0.58, 0, TAU);
+    g.stroke();
+    g.restore();
+    return;
+  }
+
   // cannon_blast / thunder_burst / talisman_seal 扩散冲击波圆环
   g.globalAlpha = alpha * 0.85;
   const r = eff.radius * (0.35 + prog * 0.8);

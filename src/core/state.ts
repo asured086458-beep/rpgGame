@@ -52,6 +52,10 @@ export interface SoldierUnit {
   atkCooldown: number;
   blockCap: number;
   elite: boolean;
+  commander: boolean;
+  armor: number;
+  thornsPct: number;
+  outOfCombatTimer: number;
   hurtFlash: number;
   walkPhase: number;
   isMoving: boolean;
@@ -80,11 +84,24 @@ export interface EnemyUnit {
   slowTimer: number;
   slowFactor: number;
   freezeTimer: number;
+  freezeImmuneTimer: number;
+  chillStacks: number;
+  chillTimer: number;
+  iceShatterDmg: number;
   stunTimer: number;
   poisonStacks: number;
   poisonTimer: number;
+  poisonDpsPerStack: number;
+  poisonMaxStacks: number;
+  poisonCorrode: boolean;
+  poisonDetonateCd: number;
   vulnTimer: number;
   vulnBonus: number;
+  physVulnTimer: number;
+  physVulnBonus: number;
+  runeMarkTimer: number;
+  runeMarkDmg: number;
+  runeMarkCd: number;
   hurtFlash: number;
   wobble: number;
   walkPhase: number;
@@ -94,6 +111,22 @@ export interface EnemyUnit {
   blockedBySoldierId: number | null;
   rewardGold: number;
   rewardExp: number;
+}
+
+export interface GroundHazard {
+  kind: 'poison_puddle' | 'aftershock';
+  x: number;
+  y: number;
+  radius: number;
+  age: number;
+  life: number;
+  tickTimer: number;
+  damage: number;
+  poisonDpsPerStack: number;
+  poisonMaxStacks: number;
+  poisonCorrode: boolean;
+  applyPhysVuln: number;
+  applyStun: number;
 }
 
 export type ProjectileKind =
@@ -110,11 +143,10 @@ export interface Projectile {
   y: number;
   groundX: number;
   groundY: number;
-  startX: number;
-  startY: number;
   tx: number;
   ty: number;
   targetUid: number | null;
+  targetRef: EnemyUnit | null;
   speed: number;
   traveled: number;
   totalDist: number;
@@ -130,15 +162,33 @@ export interface Projectile {
   kind: ProjectileKind;
   star: number;
   pierceLeft: number;
+  hitUids: number[] | null;
   chainBounces: number;
-  applyFreezeChance: number;
+  focusThunderMult: number;
+  skyBoltDmg: number;
+  airBonus: number;
+  applyChill: number;
+  chillFreezeDuration: number;
+  iceShatterDmg: number;
   applyPoisonStacks: number;
+  poisonDpsPerStack: number;
+  poisonMaxStacks: number;
+  poisonCorrode: boolean;
+  poisonPuddleRadius: number;
+  canDetonatePoison: boolean;
   applyStun: number;
+  knockback: number;
   applyVuln: number;
+  applyPhysVuln: number;
+  aftershockDmg: number;
+  applyRuneDmg: number;
   /** How much faster this hit wears down enemy shields; 1 for ordinary hits. */
   shieldBreak: number;
   fromHero: boolean;
   crit: boolean;
+  /** Optional per-hit crit roll on impact (used by 追风神射 ultimate arrows). */
+  critRate: number;
+  critMult: number;
 }
 
 export interface ImpactEffect {
@@ -147,8 +197,11 @@ export interface ImpactEffect {
     | 'cannon_blast'
     | 'ice_shatter'
     | 'poison_puddle'
+    | 'poison_burst'
     | 'thunder_burst'
     | 'talisman_seal'
+    | 'rune_burst'
+    | 'shield_slam'
     | 'melee_clash';
   x: number;
   y: number;
@@ -267,6 +320,18 @@ export interface HeroRuntime {
   respawnTimer: number;
   inChallenge: boolean;
   laneBuffTimer: number;
+  laneSkillCd: number;
+  guaranteedCrit: boolean;
+  focusTargetUid: number | null;
+  focusStacks: number;
+  mingwangPulseTimer: number;
+  mingwangPulseTick: number;
+  frostAuraTick: number;
+  duelPoisonStacks: number;
+  duelPoisonTimer: number;
+  duelPoisonDps: number;
+  duelRuneTimer: number;
+  duelRuneDmg: number;
   recoil: number;
   hurtFlash: number;
   /** Side the hero faces: 1 right, -1 left. */
@@ -334,6 +399,9 @@ export interface RuntimeState {
   phase: ScreenPhase;
   titleModal: TitleModal;
   battleModal: BattleModal;
+  codexTab: 'equip' | 'tower';
+  affixTab: 'affix' | 'tower';
+  selectedTowerSlot: number | null;
   modalGuard: number;
   restartGuard: number;
   /** Refining is locked this long after crafting, whose button it takes over. */
@@ -381,6 +449,7 @@ export interface RuntimeState {
   spawnQueue: SpawnQueueItem[];
   spawnClock: number;
   projectiles: Projectile[];
+  hazards: GroundHazard[];
   effects: ImpactEffect[];
   arcs: LightningArc[];
   ultFx: UltFx[];

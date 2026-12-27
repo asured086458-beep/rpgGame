@@ -653,7 +653,8 @@ export function drawUltBanner(g: CanvasRenderingContext2D, state: RuntimeState, 
   drawCharacterSlot(g, slot, 96, sprites[slot] || null, { promotion: fx.promotion, frameIndex: 3 });
   g.restore();
 
-  const line = fx.promotion === 'bingpo' ? '冰魄封天 · 全场冻结' : BANNER_LINES[fx.heroId];
+  const promoObj = fx.promotion ? def.promotions.find((p) => p.id === fx.promotion) : null;
+  const line = promoObj?.ultNote || BANNER_LINES[fx.heroId];
   const cx = L.W * 0.62;
   g.textAlign = 'center';
   g.textBaseline = 'middle';

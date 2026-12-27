@@ -39,12 +39,14 @@ export function addDamageNumber(
   const crit = !!opts.crit;
   const list = state.damageNumbers;
   if (!crit) {
-    const recent = list.find((d) => d.uid === targetUid && !d.crit && d.age < MERGE_WINDOW);
-    if (recent) {
-      recent.amount += amount;
-      recent.fromHero = recent.fromHero || !!opts.fromHero;
-      recent.resisted = recent.resisted && !!opts.resisted;
-      return;
+    for (let i = 0; i < list.length; i++) {
+      const recent = list[i];
+      if (recent.uid === targetUid && !recent.crit && recent.age < MERGE_WINDOW) {
+        recent.amount += amount;
+        recent.fromHero = recent.fromHero || !!opts.fromHero;
+        recent.resisted = recent.resisted && !!opts.resisted;
+        return;
+      }
     }
   }
   if (list.length >= MAX_DAMAGE_NUMBERS) {
@@ -133,20 +135,32 @@ export function addSkyBolt(state: RuntimeState, x: number, top: number, y: numbe
 /** Ages the purely visual feedback; runs even while combat is frozen or paused. */
 export function updateFeedback(state: RuntimeState, rawDt: number): void {
   if (state.ultFxRest > 0) state.ultFxRest = Math.max(0, state.ultFxRest - rawDt);
-  for (let i = state.ultFx.length - 1; i >= 0; i--) {
-    const fx = state.ultFx[i];
+  const ultFx = state.ultFx;
+  for (let i = ultFx.length - 1; i >= 0; i--) {
+    const fx = ultFx[i];
     fx.age += rawDt;
     const carriesStorm = i === 0 && state.hero.ultActiveTimer > 0;
-    if (fx.age >= fx.life && !carriesStorm) state.ultFx.splice(i, 1);
+    if (fx.age >= fx.life && !carriesStorm) ultFx.splice(i, 1);
   }
-  for (let i = state.damageNumbers.length - 1; i >= 0; i--) {
-    const d = state.damageNumbers[i];
+  const dmgList = state.damageNumbers;
+  for (let i = dmgList.length - 1; i >= 0; i--) {
+    const d = dmgList[i];
     d.age += rawDt;
     d.y -= (d.crit ? 26 : 34) * rawDt;
-    if (d.age >= d.life) state.damageNumbers.splice(i, 1);
+    if (d.age >= d.life) {
+      const last = dmgList.length - 1;
+      if (i !== last) dmgList[i] = dmgList[last];
+      dmgList.pop();
+    }
   }
-  for (let i = state.corpses.length - 1; i >= 0; i--) {
-    state.corpses[i].age += rawDt;
-    if (state.corpses[i].age >= state.corpses[i].life) state.corpses.splice(i, 1);
+  const corpses = state.corpses;
+  for (let i = corpses.length - 1; i >= 0; i--) {
+    const c = corpses[i];
+    c.age += rawDt;
+    if (c.age >= c.life) {
+      const last = corpses.length - 1;
+      if (i !== last) corpses[i] = corpses[last];
+      corpses.pop();
+    }
   }
 }

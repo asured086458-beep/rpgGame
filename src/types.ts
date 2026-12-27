@@ -43,10 +43,16 @@ export interface PromotionDef {
   name: string;
   tag: string;
   desc: string;
+  /** Short summary of how the promotion enhances the ultimate. */
+  ultNote?: string;
   /** Extra attack of the hero, as a share of the normal attack. */
   atkBonus: number;
-  /** Added to the hero's own towerBonus. */
+  /** Added to the hero's own towerBonus while fighting on the main field. */
   towerBonus?: number;
+  /** Added to the hero's same-lane tower damage bonus. */
+  laneTowerDmgBonus?: number;
+  /** Added to the hero's same-lane tower attack-speed bonus. */
+  laneTowerSpdBonus?: number;
   accent: string;
 }
 
@@ -66,8 +72,12 @@ export interface HeroDef {
   blockCap: number;
   armor: number;
   critRate: number;
-  /** Extra damage of all towers and soldiers under this hero's command. */
+  /** Extra damage of all towers and soldiers while this hero fights on the main field. */
   towerBonus: number;
+  /** Extra damage of towers covering this hero's current lane while fighting on the main field. */
+  laneTowerDmgBonus?: number;
+  /** Extra attack speed of towers covering this hero's current lane while fighting on the main field. */
+  laneTowerSpdBonus?: number;
   /**
    * Change of the attack on a 16:9 screen. Its lanes are a quarter shorter, which takes shooting
    * time from the ranger and brings enemies sooner to the heroes who fight at the gate.
@@ -104,7 +114,9 @@ export interface TowerDef {
   atkInterval: number;
   splashRadius: number;
   chainCount: number;
+  basePerk: string;
   star3Perk: string;
+  star5Perk: string;
   accent: string;
 }
 
