@@ -83,7 +83,7 @@ export function guideSkipRect(L: LayoutMetrics): Rect {
   return { x: b.x + b.w - 66, y: b.y + 6, w: 58, h: 34 };
 }
 
-function drawPointer(g: CanvasRenderingContext2D, x: number, y: number, pressed: boolean): void {
+export function drawPointer(g: CanvasRenderingContext2D, x: number, y: number, pressed: boolean): void {
   g.save();
   g.translate(x, y);
   if (pressed) {

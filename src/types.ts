@@ -291,10 +291,14 @@ export interface PlayerSettings {
   speedMult: 1 | 2;
 }
 
+export type TipId = 'focus' | 'loot';
+
 export interface SaveData {
   settings: PlayerSettings;
   /** The first-match tutorial was finished or skipped. */
   guideDone: boolean;
+  /** One-time hints whose advice the player has followed. */
+  tipsSeen: TipId[];
   merit: number;
   maxUnlockedDiff: number;
   endlessUnlocked: boolean;

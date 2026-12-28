@@ -129,6 +129,8 @@ export type SfxName =
   | 'promote'
   | 'craft'
   | 'drum'
+  | 'order'
+  | 'coin'
   | 'gateHurt'
   | 'win'
   | 'lose';
@@ -287,6 +289,19 @@ export const SFX: Record<SfxName, SfxDef> = {
         .noise(0.2, 0.05, 0.6, 0.25, 62)
         .tone(0.4, 0.55, 104, 50, 1.2)
         .noise(0.4, 0.06, 0.9, 0.25, 63),
+  },
+  order: {
+    volume: 0.3,
+    gapMs: 120,
+    detune: 0.02,
+    render: () =>
+      new Mix(0.3).tone(0, 0.16, 150, 80, 0.9).noise(0, 0.03, 0.5, 0.4, 31).pluck(0.03, 0.25, A4, 0.45),
+  },
+  coin: {
+    volume: 0.24,
+    gapMs: 60,
+    detune: 0.03,
+    render: () => new Mix(0.3).tone(0, 0.1, A5, A5, 0.5).tone(0.06, 0.24, D6, D6, 0.55),
   },
   gateHurt: {
     volume: 0.44,

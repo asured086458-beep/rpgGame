@@ -52,6 +52,16 @@ import {
   TowerId,
 } from '../types';
 import {
+  collectLoot,
+  findFrontEnemy,
+  FOCUS_BONUS,
+  focusEnemy,
+  isFocused,
+  noteKill,
+  resetCommands,
+  updateCommands,
+} from './command';
+import {
   addCorpse,
   addDamageNumber,
   addSkyBolt,
@@ -641,6 +651,10 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     orderCount: 0,
     drumTimer: 0,
     drumCd: 0,
+    focusUid: null,
+    focusTimer: 0,
+    focusCd: 0,
+    loot: [],
     ordeals: [],
     daily: null,
     refineLevels: createRefineLevels(),
@@ -987,6 +1001,7 @@ export function startNewMatch(
   state.orderCount = 0;
   state.drumTimer = 0;
   state.drumCd = 0;
+  resetCommands(state);
   state.refineLevels = createRefineLevels();
   state.refineLevel = 0;
   state.gateLosses = {};
@@ -2570,6 +2585,8 @@ function applyDamageToEnemy(
   if (enemy.poisonStacks > 0) {
     dmg *= 1 + enemy.poisonStacks * 0.03;
   }
+  const focused = isFocused(state, enemy);
+  if (focused) dmg *= 1 + FOCUS_BONUS;
 
   // 龙凤两件套额外无视免疫真火伤害
   if (fromHero && hasEquipSet(state, 'longfeng')) {
@@ -2583,9 +2600,10 @@ function applyDamageToEnemy(
   if (crit) sfx.play('crit');
 
   if (enemy.shield > 0) {
-    const absorbed = Math.min(enemy.shield, dmg * shieldBreak);
+    const breaking = focused ? shieldBreak * 2 : shieldBreak;
+    const absorbed = Math.min(enemy.shield, dmg * breaking);
     enemy.shield -= absorbed;
-    dmg -= absorbed / shieldBreak;
+    dmg -= absorbed / breaking;
   }
   if (dmg > 0) {
     enemy.hp -= dmg;
@@ -2632,6 +2650,7 @@ function handleEnemyDeath(
   killedByHero: boolean,
 ): void {
   state.kills += 1;
+  noteKill(state, enemy, L);
   state.gold += enemy.rewardGold;
   grantHeroExp(state, enemy.rewardExp);
 
@@ -3097,6 +3116,7 @@ function stepCombat(
   emitPhase?: () => void,
 ): void {
   state.elapsed += dt;
+  updateCommands(state, dt);
 
   // 1. 波次备战与刷怪队列
   if (state.subPhase === 'prep') {
@@ -4087,7 +4107,7 @@ function fireTower(
     const distSq = dx * dx + dy * dy;
     if (!inCoveredLane && distSq > offLaneSq) continue;
     if (distSq > maxRangeSq) continue;
-    let score = e.y + (inCoveredLane ? 60 : 0);
+    let score = e.y + (inCoveredLane ? 60 : 0) + (isFocused(state, e) ? 1000 : 0);
     if (isArrow) {
       if (e.isFlying) score += 160;
       if (e.shield > 0) score += 110;
@@ -4853,8 +4873,14 @@ function updateEnemies(
       }
     }
 
-    // 治疗者词缀脉冲（切换举杖施法攻击帧）
-    if (e.affixes.length > 0 && e.poisonStacks === 0 && rage === 1 && e.affixes.includes('healer')) {
+    // Pulse of a healer, with the casting frame; poison and a focus order silence it
+    if (
+      e.affixes.length > 0 &&
+      e.poisonStacks === 0 &&
+      rage === 1 &&
+      e.affixes.includes('healer') &&
+      !isFocused(state, e)
+    ) {
       e.healCooldown -= dt;
       if (e.healCooldown <= 0) {
         e.healCooldown = 2.0;
@@ -5164,6 +5190,10 @@ export function runAutoplayStep(state: RuntimeState, L: LayoutMetrics): void {
       }
     }
   }
+
+  if (state.loot.length > 0) collectLoot(state, state.loot[0].x, state.loot[0].y);
+  const front = findFrontEnemy(state);
+  if (front) focusEnemy(state, front);
 
   // 3. 召唤新防御塔
   const hasEmpty = state.towers.some((t) => t === null);

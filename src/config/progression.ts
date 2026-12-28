@@ -207,6 +207,7 @@ export function createDefaultSave(): SaveData {
   return {
     settings: { musicOn: true, sfxOn: true, vibrateOn: true, speedMult: 1 },
     guideDone: false,
+    tipsSeen: [],
     merit: 60,
     maxUnlockedDiff: 1,
     endlessUnlocked: false,
@@ -275,6 +276,7 @@ export function loadSaveData(): SaveData {
         speedMult: settings.speedMult === 2 ? 2 : 1,
       },
       guideDone: flag(parsed.guideDone, playedBefore),
+      tipsSeen: Array.isArray(parsed.tipsSeen) ? parsed.tipsSeen : [],
       petLevels: { ...def.petLevels, ...(parsed.petLevels || {}) },
       talents: { ...(parsed.talents || {}) },
       unlockedHeroes: Array.isArray(parsed.unlockedHeroes) && parsed.unlockedHeroes.length > 0

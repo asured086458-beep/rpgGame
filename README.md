@@ -12,6 +12,7 @@
   - **追风游侠（敏）**：远程连射优先锁精英与飞行 + 大招【漫天箭雨】；10 级二选一觉醒 **追风神射（三连暴击穿透）** / **毒影刺客（奇毒斩杀）**。
   - **玄雷方士（智）**：法术溅射破物免 + 大招【九霄天雷阵】；10 级二选一觉醒 **雷法真人（连锁神雷）** / **冰魄术士（全场冰封）**。
 - **布阵与指定**：开局从 6 种塔里选 4 种出战，本局只会召唤到这 4 种；花少量金币可以**指定**下一座塔的种类，也可以**擂鼓强攻**，让全塔攻速在 8 秒内 +35%。
+- **集火令与钱袋**：战斗中点一下敌人，射程内的塔会优先打他 4 秒，伤害 +25%，破盾加倍，巫医也不能治疗；冷却 5 秒，标记的敌人倒下后约 1 秒就能再下令。每击败 3 个普通敌人或 1 个精英会掉一个钱袋，点一下拿全额，7 秒内不捡只到账一半。两样都不花金币。
 - **挑战门（试炼秘境）双线抉择**：第 3 波起可花门票单挑秘境 BOSS，一场约 7～10 秒，分普通、凶险两档；BOSS 蓄力时看准时机**闪避**，或用大招打断它，能让它露出破绽。单挑期间**正面三路失去英雄驻守，全靠防御塔硬撑**（可随时点“撤回”弃票救家），击败必得稀有锻造材料与功勋。
 - **兵符二选一与双两件套**：玄铁、赤铜、龙鳞、凤羽 4 种材料，6 件兵符分成 3 组，每组只能锻造一件，可以凑出 **镇岳两件套 / 龙凤两件套**；首次合成永久点亮局外图鉴属性。
 - **三段首领**：第 15 波魔尊分三段：普通强攻、召唤魔兵、裂地重击。裂地会震停附近的塔，放大招可以打断。
@@ -20,7 +21,7 @@
 - **失败建议**：战败后指出漏得最多的敌人和改进办法，并直接跳到能提升的养成页面。
 - **轻量化局外养成 & 纯 IAA 兼容**：3 只随行灵兽光环（炎鬃幼麟 / 灵甲玄龟 / 霜啸白虎）、12 节点天工树、每日签到军资、每周目标；7 个激励视频入口都有每日次数上限，未开通流量主时自动切换为“首发限免”零报错发奖。
 
-**In short (English):** pick 4 of 6 tower types before a match, order the next summon or beat the drums for a short burst; duel bosses at the challenge gate in two grades by dodging or interrupting charged hits; forge one talisman out of each of 3 pairs and refine one tower type at a time; the final boss fights in three phases. The arena offers a daily match that is the same for everyone, with a WeChat friend ranking, and stackable ordeals after difficulty 5. A defeat shows what broke the gate and leads to the upgrade that helps. All 7 rewarded-video slots have daily limits and pay out for free until an ad unit is configured.
+**In short (English):** pick 4 of 6 tower types before a match, order the next summon or beat the drums for a short burst; tap an enemy to make all towers in range aim at it and tap the purses that fallen enemies leave, both free of charge; duel bosses at the challenge gate in two grades by dodging or interrupting charged hits; forge one talisman out of each of 3 pairs and refine one tower type at a time; the final boss fights in three phases. The arena offers a daily match that is the same for everyone, with a WeChat friend ranking, and stackable ordeals after difficulty 5. A defeat shows what broke the gate and leads to the upgrade that helps. All 7 rewarded-video slots have daily limits and pay out for free until an ad unit is configured.
 
 ---
 
@@ -57,6 +58,6 @@ Only the 6 atlases in `assets/atlas/` are shipped; `assets/*.png` are their sour
 
 ### 改数值前必读 / Before changing numbers
 
-`tests/support/referencePlayer.ts` 是固定水平的模拟玩家，每次用同样的种子打同样的对局。`tests/difficulty/` 要求它在难 1～5 的通关率为 95%、85%、65%、40%、20%，上下不超过 10 个百分点，三位英雄彼此相差也不超过 10 个百分点；超出时测试失败并列出三位英雄的实际数值。模拟玩家不能代替真人，上线后要用真实通关率校准目标。
+`tests/support/referencePlayer.ts` 是固定水平的模拟玩家，每次用同样的种子打同样的对局。`tests/difficulty/` 要求它在难 1～5 的通关率为 95%、85%、65%、40%、20%，上下不超过 10 个百分点，三位英雄彼此相差也不超过 10 个百分点；超出时测试失败并列出三位英雄的实际数值。模拟玩家会用集火令、捡钱袋和提前开波；`tests/systems.test.ts` 还要求它在难 3 有一半以上的时间有事可做，并且完全不用这三样也能通过难 1。模拟玩家不能代替真人，上线后要用真实通关率校准目标。
 
-`tests/support/referencePlayer.ts` is a simulated player of fixed skill that plays the same seeded matches every time. `tests/difficulty/` expects it to win 95 %, 85 %, 65 %, 40 % and 20 % of matches at difficulty 1–5, within 10 points, with the three heroes at most 10 points apart; a failing test lists the actual numbers. It does not replace real players: calibrate the targets with real win rates after release.
+`tests/support/referencePlayer.ts` is a simulated player of fixed skill that plays the same seeded matches every time. `tests/difficulty/` expects it to win 95 %, 85 %, 65 %, 40 % and 20 % of matches at difficulty 1–5, within 10 points, with the three heroes at most 10 points apart; a failing test lists the actual numbers. The player gives focus orders, picks up purses and calls waves early; `tests/systems.test.ts` also expects it to have something to do more than half of the time at difficulty 3, and to win difficulty 1 without any of the three. It does not replace real players: calibrate the targets with real win rates after release.

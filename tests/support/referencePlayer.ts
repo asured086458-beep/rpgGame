@@ -2,6 +2,7 @@ import { HEROES } from '../../src/config/heroes';
 import { createDefaultSave } from '../../src/config/progression';
 import {
   beatDrums,
+  beginWaveCombat,
   canRefine,
   choosePromotion,
   chooseSkillCard,
@@ -28,6 +29,7 @@ import {
   triggerHeroUltimate,
   updateSimulation,
 } from '../../src/core/engine';
+import { collectLoot, findFrontEnemy, focusEnemy } from '../../src/core/command';
 import { computeLayoutMetrics, createEmptyLayout, LayoutMetrics } from '../../src/core/layout';
 import { rollLineup } from '../../src/core/match';
 import { random, randomItem, RandomSource } from '../../src/core/rng';
@@ -70,6 +72,8 @@ export interface MatchOptions {
   maxSeconds?: number;
   /** Difficulty of all duels; the ordinary one by default. */
   duelMode?: DuelModeId;
+  /** Never marks an enemy, picks up a purse or calls a wave early, like someone who missed it. */
+  passive?: boolean;
 }
 
 export interface MatchResult {
@@ -128,8 +132,33 @@ function findMainTower(state: RuntimeState): TowerId | null {
   return main;
 }
 
+/** What is left to do without gold: give an order, pick up a purse, call the next wave early. */
+function command(state: RuntimeState, L: LayoutMetrics): boolean {
+  const { hero } = state;
+  if (state.subPhase === 'prep' && state.enemies.length === 0) {
+    if (state.loot.length > 0) return collectLoot(state, state.loot[0].x, state.loot[0].y) > 0;
+    const ready = hero.respawnTimer <= 0 && hero.hp > hero.maxHp * 0.5;
+    if (!ready || state.prepTimer <= 0.4) return false;
+    beginWaveCombat(state, true, L);
+    return true;
+  }
+  if (state.focusCd <= 0) {
+    // A healer undoes the work of the towers; otherwise the enemy closest to the gate counts most
+    const target =
+      state.enemies.find((e) => e.hp > 0 && e.affixes.includes('healer') && e.y > L.spawnY + 40) ||
+      findFrontEnemy(state);
+    if (target && target.y > L.spawnY + 20) return focusEnemy(state, target);
+  }
+  return state.loot.length > 0 && collectLoot(state, state.loot[0].x, state.loot[0].y) > 0;
+}
+
 /** Does one thing; returns false if there was nothing to do. */
-function act(state: RuntimeState, L: LayoutMetrics, player: RandomSource, mode: DuelModeId): boolean {
+function act(state: RuntimeState, L: LayoutMetrics, player: RandomSource, options: MatchOptions): boolean {
+  return spend(state, L, player, options.duelMode || 'normal') || (!options.passive && command(state, L));
+}
+
+/** Everything that needs gold, energy or materials, in the order of its worth. */
+function spend(state: RuntimeState, L: LayoutMetrics, player: RandomSource, mode: DuelModeId): boolean {
   const { hero } = state;
   const fighting = state.enemies.length > 0;
 
@@ -250,7 +279,7 @@ export function playMatch(options: MatchOptions): MatchResult {
     // The clock below is simulated time, so the frame length does not change the reactions
     if (state.phase === 'playing' && state.elapsed >= nextAction) {
       turns++;
-      if (!act(state, L, player, options.duelMode || 'normal')) idleTurns++;
+      if (!act(state, L, player, options)) idleTurns++;
       for (const t of state.towers) if (t) topStar = Math.max(topStar, t.star);
       nextAction += reaction * (0.75 + random(player) * 0.5);
     }

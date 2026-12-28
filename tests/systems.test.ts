@@ -4,6 +4,14 @@ import { createDefaultSave, POOL_SIZE } from '../src/config/progression';
 import { TOWER_ORDER } from '../src/config/towers';
 import { DUEL_MODES, ORDEALS } from '../src/config/waves';
 import {
+  BAG_SECONDS,
+  collectLoot,
+  FOCUS_COOLDOWN,
+  FOCUS_SECONDS,
+  focusEnemy,
+  isFocused,
+} from '../src/core/command';
+import {
   beatDrums,
   beginWaveCombat,
   concludeMatch,
@@ -30,7 +38,7 @@ import {
 import { getDailyPlan, getDailyScore, getDefeatAdvice, isSoundLineup } from '../src/core/match';
 import { RuntimeState } from '../src/core/state';
 import { TowerId } from '../src/types';
-import { createLayout } from './support/referencePlayer';
+import { createLayout, playMatch } from './support/referencePlayer';
 
 const STEP = 1 / 60;
 
@@ -53,6 +61,110 @@ function run(state: RuntimeState, L: ReturnType<typeof createLayout>, seconds: n
     state.battleModal = 'none';
   }
 }
+
+/** Two enemies on the middle road next to an arrow tower; the second one is closer to the gate. */
+function startFight() {
+  const { state, L } = startMatch((s) => {
+    s.save.towerPicks = ['arrow', 'cannon', 'ice', 'poison'];
+  });
+  state.wave = 6;
+  beginWaveCombat(state);
+  for (let i = 0; i < 600 && state.enemies.length < 6; i++) {
+    updateSimulation(state, STEP, L);
+    state.battleModal = 'none';
+  }
+  const [back, front] = state.enemies;
+  state.enemies = [back, front];
+  state.spawnQueue = [];
+  const slot = L.towerSlots[5];
+  for (const e of state.enemies) {
+    Object.assign(e, { lane: 1, x: L.laneCenters[1], hp: 9000, maxHp: 9000, speed: 0, affixes: [], isFlying: false, shield: 0 });
+  }
+  back.y = slot.cy - 50;
+  front.y = slot.cy + 50;
+  state.hero.lane = 0;
+  state.loot = [];
+  state.focusCd = 0;
+  return { state, L, back, front, slot };
+}
+
+describe('集火令与钱袋', () => {
+  it('塔优先打被标记的敌人，并且伤害更高', () => {
+    const lost = (mark: boolean) => {
+      const { state, L, back, front, slot } = startFight();
+      state.towers[slot.index] = {
+        uid: 900, slotIndex: slot.index, id: 'arrow', star: 1, investedGold: 10,
+        cooldown: 0, shotCount: 0, recoil: 0, muzzleFlash: 0, fireAngle: 0,
+      };
+      if (mark) expect(focusEnemy(state, back)).toBe(true);
+      run(state, L, 3);
+      return { back: 9000 - back.hp, front: 9000 - front.hp };
+    };
+    const plain = lost(false);
+    const marked = lost(true);
+    expect(plain.back).toBe(0);
+    expect(plain.front).toBeGreaterThan(0);
+    expect(marked.front).toBe(0);
+    expect(marked.back).toBeGreaterThan(plain.front * 1.15);
+  });
+
+  it('下令后要等几秒，标记的敌人倒下就能很快再下令', () => {
+    const { state, L, back, front } = startFight();
+    expect(focusEnemy(state, front)).toBe(true);
+    expect(focusEnemy(state, back)).toBe(false);
+    expect(state.focusCd).toBe(FOCUS_COOLDOWN);
+    front.poisonStacks = 1;
+    front.poisonTimer = 5;
+    front.hp = 0.01;
+    run(state, L, 0.1);
+    expect(state.focusTimer).toBe(0);
+    expect(state.focusCd).toBeLessThan(1.3);
+    run(state, L, 1.3);
+    expect(focusEnemy(state, back)).toBe(true);
+    run(state, L, FOCUS_SECONDS + 0.1);
+    expect(isFocused(state, back)).toBe(false);
+  });
+
+  it('标记的巫医不能给同伴回血', () => {
+    const healed = (mark: boolean) => {
+      const { state, L, back, front } = startFight();
+      back.affixes = ['healer'];
+      back.healCooldown = 0.2;
+      // Within the reach of the healer
+      back.y = front.y - 50;
+      front.hp = 4000;
+      if (mark) focusEnemy(state, back);
+      run(state, L, 1);
+      return front.hp > 4000;
+    };
+    expect(healed(false)).toBe(true);
+    expect(healed(true)).toBe(false);
+  });
+
+  it('钱袋捡到拿全额，不捡过几秒只到账一半', () => {
+    const { state, L } = startFight();
+    const drop = () => state.loot.push({ x: 100, y: 300, gold: 10, age: 0 });
+    const before = state.gold;
+    drop();
+    expect(collectLoot(state, 200, 300)).toBe(0);
+    expect(collectLoot(state, 110, 308)).toBe(10);
+    expect(state.gold).toBe(before + 10);
+    drop();
+    run(state, L, BAG_SECONDS + 0.1);
+    expect(state.loot).toHaveLength(0);
+    expect(state.gold).toBe(before + 15);
+  });
+
+  it('一局里大部分时间都有事可做，不用新操作的新手也能通过难 1', () => {
+    const seeds = [1, 2, 3, 4, 5, 6, 7, 8];
+    for (const hero of ['shield', 'ranger', 'mage'] as const) {
+      const active = seeds.map((seed) => playMatch({ hero, difficulty: 3, seed }));
+      expect(active.reduce((s, r) => s + r.idle, 0) / seeds.length, hero).toBeLessThan(0.5);
+      const passive = seeds.map((seed) => playMatch({ hero, difficulty: 1, seed, passive: true }));
+      expect(passive.filter((r) => r.won).length, hero).toBeGreaterThanOrEqual(6);
+    }
+  });
+});
 
 describe('布阵与指定召唤', () => {
   it('只会召唤到选中的四种塔', () => {

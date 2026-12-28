@@ -40,6 +40,7 @@ import {
   hasRealAds,
   MAX_FREE_SUMMONS,
 } from '../core/engine';
+import { isFocused } from '../core/command';
 import { formatAmount } from '../core/feedback';
 import { LayoutMetrics, Rect } from '../core/layout';
 import { DamageNumber, EnemyUnit, RuntimeState } from '../core/state';
@@ -64,6 +65,7 @@ import {
   resolveUnitAnimPose,
   roundRectPath,
 } from './characters';
+import { drawCommandTip, drawFocusMark, drawLoot, getOfferedEnemy } from './command';
 import { describeGuide, drawGuide, guideBubbleRect, guideSkipRect } from './guide';
 import {
   adTag,
@@ -1375,6 +1377,7 @@ function renderBattleScreen(
     drawDeathDissolve(g, sprites[slot] || null, size, c.age / c.life);
     g.restore();
   }
+  const offered = getOfferedEnemy(state);
   for (const e of state.enemies) {
     const { slot: slotKey, size: sz } = getEnemySprite(e);
     const pose = resolveUnitAnimPose(e.walkPhase, e.isMoving, e.attackAnimTimer, 1);
@@ -1441,6 +1444,8 @@ function renderBattleScreen(
       g.stroke();
     }
 
+    if (e === offered || isFocused(state, e)) drawFocusMark(g, state, e, sz, nowSec);
+
     // 血条与护盾条
     const bw = e.isBoss ? 48 : e.isElite ? 36 : 24;
     const by = -sz * 0.5 - 6;
@@ -1474,6 +1479,8 @@ function renderBattleScreen(
     }
     g.restore();
   }
+
+  drawLoot(g, state, nowSec);
 
   // 7. 城门前英雄与跟随神兽
   if (!hero.inChallenge) {
@@ -1743,6 +1750,7 @@ function renderBattleScreen(
     g.fillText(f.text, f.x, f.y);
     g.restore();
   }
+  drawCommandTip(g, state, L, nowSec);
   renderBossBar(g, state, L);
   drawWaveBanner(g, state, L, sprites);
   drawUltBanner(g, state, L, sprites);

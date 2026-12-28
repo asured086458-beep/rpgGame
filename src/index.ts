@@ -17,6 +17,7 @@ import {
 } from './config/progression';
 import { TOWER_ORDER } from './config/towers';
 import { ORDEALS } from './config/waves';
+import { collectLoot, findTappedEnemy, focusEnemy } from './core/command';
 import {
   abandonMatch,
   askAbandonMatch,
@@ -31,6 +32,7 @@ import {
   createRuntimeState,
   dodgeDuel,
   endRewardAd,
+  isHeroOnField,
   MAX_FREE_SUMMONS,
   mergeOrSwapTowers,
   openBattleModal,
@@ -732,6 +734,23 @@ const NOTICE_MS = 2500;
 
   /** Starts a drag or summons a tower; returns false when the press hit nothing. */
   function pressBattlefield(pt: { x: number; y: number }, e: PointerEvent): boolean {
+    // Purses and enemies are on the roads; a tower always keeps the touches on its own plinth
+    const onRoad = pt.y > L.battleTop && pt.y < L.gateY && !L.towerSlots.some((s) => pointInRect(pt.x, pt.y, s, 0));
+    if (onRoad) {
+      if (collectLoot(state, pt.x, pt.y) > 0) return true;
+      const enemy = findTappedEnemy(state, pt.x, pt.y);
+      // Close to the hero the nearer one is meant, or the hero could not be dragged in a melee
+      const heroNear =
+        isHeroOnField(state) && Math.abs(pt.y - L.heroY) <= 32
+          ? Math.hypot(pt.x - state.hero.x, pt.y - state.hero.y)
+          : Infinity;
+      if (enemy && Math.hypot(pt.x - enemy.x, pt.y - enemy.y) < heroNear) {
+        state.selectedTowerSlot = null;
+        focusEnemy(state, enemy);
+        return true;
+      }
+    }
+
     // 2. 检查是否按在某座已有防御塔上（启动拖拽合成/换位/出售）
     for (const slot of L.towerSlots) {
       if (pointInRect(pt.x, pt.y, slot, 3) && state.towers[slot.index]) {

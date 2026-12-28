@@ -287,9 +287,9 @@ describe('First match tutorial', () => {
 });
 
 describe('Generated audio', () => {
-  it('renders 16 effects that are audible, unclipped and end silently', () => {
+  it('renders 18 effects that are audible, unclipped and end silently', () => {
     const names = Object.keys(SFX) as SfxName[];
-    expect(names.length).toBe(16);
+    expect(names.length).toBe(18);
     for (const name of names) {
       const samples = renderSfx(name);
       let peak = 0;

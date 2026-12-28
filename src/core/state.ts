@@ -322,6 +322,14 @@ export interface Corpse {
   life: number;
 }
 
+/** Purse left by a fallen enemy; see command.ts. */
+export interface LootBag {
+  x: number;
+  y: number;
+  gold: number;
+  age: number;
+}
+
 export type GuideStep = 'summon' | 'merge' | 'lane' | 'ult';
 
 export interface GuideState {
@@ -523,6 +531,12 @@ export interface RuntimeState {
   /** Seconds the drums still speed up all towers, and until they can be beaten again. */
   drumTimer: number;
   drumCd: number;
+  /** Enemy all towers aim at, how long they still do, and seconds until the next order. */
+  focusUid: number | null;
+  focusTimer: number;
+  focusCd: number;
+  /** Purses lying on the roads. */
+  loot: LootBag[];
   /** Handicaps of this match. */
   ordeals: OrdealId[];
   /** Set while the daily match is played. */
