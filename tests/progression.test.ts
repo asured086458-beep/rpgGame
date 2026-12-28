@@ -14,6 +14,7 @@ import {
   TALENTS,
   WEEKLY_GOALS,
 } from '../src/config/progression';
+import { TOWER_ORDER } from '../src/config/towers';
 import { getFrenzy, LAST_CALM_WAVE } from '../src/config/waves';
 import {
   beginWaveCombat,
@@ -104,23 +105,25 @@ describe('无尽模式', () => {
 });
 
 describe('精锻塔', () => {
-  it('第 6 波起可用，扣除金币并逐级涨价', () => {
+  it('第 6 波起可用，扣除金币并逐级涨价，只强化选中的那种塔', () => {
     const { state, L } = startMatch();
     state.gold = 1000;
     summonRandomTower(state, L);
+    const id = state.towers.find((t) => t)!.id;
     expect(canRefine(state)).toBe(false);
-    expect(refineTowers(state, L)).toBe(false);
+    expect(refineTowers(state, id, L)).toBe(false);
 
     state.wave = 6;
     const cost = getRefineCost(state);
     const gold = state.gold;
-    expect(refineTowers(state, L)).toBe(true);
+    expect(refineTowers(state, id, L)).toBe(true);
     expect(state.gold).toBe(gold - cost);
     expect(state.refineLevel).toBe(1);
+    for (const other of TOWER_ORDER) expect(state.refineLevels[other]).toBe(other === id ? 1 : 0);
     expect(getRefineCost(state)).toBeGreaterThan(cost);
 
     state.gold = 0;
-    expect(refineTowers(state, L)).toBe(false);
+    expect(refineTowers(state, id, L)).toBe(false);
     expect(state.refineLevel).toBe(1);
   });
 
@@ -130,9 +133,10 @@ describe('精锻塔', () => {
     summonRandomTower(state, L);
     state.wave = 6;
     state.refineGuard = 0.7;
-    expect(refineTowers(state, L)).toBe(false);
+    const id = state.towers.find((t) => t)!.id;
+    expect(refineTowers(state, id, L)).toBe(false);
     for (let i = 0; i < 60; i++) updateSimulation(state, 1 / 60, L);
-    expect(refineTowers(state, L)).toBe(true);
+    expect(refineTowers(state, id, L)).toBe(true);
   });
 });
 

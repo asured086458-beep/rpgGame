@@ -1,10 +1,11 @@
-import { EQUIP_ORDER, EQUIP_SETS, EQUIPMENTS, MATERIAL_ORDER, MATERIALS } from '../config/equipments';
+import { EQUIP_ORDER, EQUIP_PAIRS, EQUIPMENTS, MATERIAL_ORDER, MATERIALS } from '../config/equipments';
 import { HERO_ORDER, HEROES, SKILL_CARDS } from '../config/heroes';
 import { PALETTE } from '../config/palette';
 import {
   canBuyPet,
   canBuyTalent,
   getDailyKey,
+  getDailyRecord,
   getPetUpgradeCost,
   getTalentCost,
   getWeekly,
@@ -17,20 +18,27 @@ import {
   WEEKLY_GOALS,
 } from '../config/progression';
 import { TOWER_ORDER, TOWERS } from '../config/towers';
-import { AFFIXES, buildWaveDef, CHALLENGE_BOSSES, DIFFICULTIES, getFrenzy } from '../config/waves';
+import { AFFIXES, buildWaveDef, DIFFICULTIES, DUEL_MODES, getFrenzy } from '../config/waves';
 import {
   canRefine,
   computeExpectedInterest,
   getAbandonMerit,
+  getActiveOrdeals,
   getCraftableEquips,
   getCurrentSummonCost,
+  getDrumCost,
+  getDuelBoss,
+  getDuelTicket,
   getHeroBuildSummary,
   getHeroTowerBuffForSlot,
+  getMatchLevel,
+  getOrderCost,
   getRefineCost,
   getSellRefundRatio,
   getTowerLiveStats,
-  hasEquip,
   hasEquipSet,
+  hasRealAds,
+  MAX_FREE_SUMMONS,
 } from '../core/engine';
 import { formatAmount } from '../core/feedback';
 import { LayoutMetrics, Rect } from '../core/layout';
@@ -57,10 +65,21 @@ import {
   roundRectPath,
 } from './characters';
 import { describeGuide, drawGuide, guideBubbleRect, guideSkipRect } from './guide';
+import {
+  adTag,
+  drawBossStrike,
+  drawDefeatAdvice,
+  renderArena,
+  renderBossBar,
+  renderDraftWindow,
+  renderDuelArena,
+  renderForgeWindow,
+  renderPickPanel,
+} from './panels';
 import { drawFieldScene, drawTitleScene, drawWallScene } from './scene';
 import { drawShape, setShapeView } from './shapeCache';
 import { SpriteMap } from './sprites';
-import { drawTextBlock, fitFont, MIN_FONT_SIZE, setFont, wrapText } from './text';
+import { drawTextBlock, fitFont, layoutTextBlock, setFont, wrapText } from './text';
 import { titleAnchors } from './titleArt';
 import {
   drawIceBlock,
@@ -72,12 +91,7 @@ import {
   drawUltGround,
   isBellShown,
 } from './ultFx';
-
-export interface UiActionTarget {
-  rect: Rect;
-  action: string;
-  payload?: string;
-}
+import { drawToyButton, drawToyCard, UiActionTarget } from './widgets';
 
 /** Sprite and drawn size of every enemy type. */
 const ENEMY_SPRITES: Record<EnemyUnit['archetype'], { slot: string; size: number }> = {
@@ -114,98 +128,6 @@ function drawAtlasIcon(
   const atlas = ensureAtlas();
   if (!atlas) return;
   g.drawImage(atlas, col * 64, row * 64, 64, 64, x - size * 0.5, y - size * 0.5, size, size);
-}
-
-function drawToyCard(
-  g: CanvasRenderingContext2D,
-  r: Rect,
-  fill: string,
-  border: string = PALETTE.woodDark,
-  radius = 10,
-  shadowOffset = 3,
-): void {
-  drawShape(g, `card|${fill}|${border}|${radius}|${shadowOffset}`, r, (c, b) => {
-    if (shadowOffset > 0) {
-      c.fillStyle = PALETTE.softShadow;
-      roundRectPath(c, b.x + 2, b.y + shadowOffset, b.w, b.h, radius);
-      c.fill();
-    }
-    c.fillStyle = fill;
-    c.strokeStyle = border;
-    c.lineWidth = 2;
-    roundRectPath(c, b.x, b.y, b.w, b.h, radius);
-    c.fill();
-    c.stroke();
-  });
-}
-
-function drawToyButton(
-  g: CanvasRenderingContext2D,
-  hits: UiActionTarget[],
-  r: Rect,
-  label: string,
-  action: string,
-  opts: {
-    payload?: string;
-    fill?: string;
-    textColor?: string;
-    subLabel?: string;
-    fontSize?: number;
-    disabled?: boolean;
-    badgeDot?: boolean;
-    radius?: number;
-    /** Larger touch area, e.g. the whole card that contains the button. */
-    hitRect?: Rect;
-  } = {},
-): void {
-  const fill = opts.disabled ? PALETTE.slateLight : opts.fill || PALETTE.coral;
-  const textCol = opts.disabled ? PALETTE.inkSoft : opts.textColor || PALETTE.creamSoft;
-  const rad = opts.radius || 9;
-
-  drawShape(g, `button|${fill}|${rad}`, r, (c, b) => {
-    c.fillStyle = PALETTE.softShadow;
-    roundRectPath(c, b.x + 1.5, b.y + 3, b.w, b.h, rad);
-    c.fill();
-
-    c.fillStyle = fill;
-    c.strokeStyle = PALETTE.ink;
-    c.lineWidth = 2;
-    roundRectPath(c, b.x, b.y, b.w, b.h, rad);
-    c.fill();
-    c.stroke();
-
-    // 顶部亮边（左上打光质感）
-    c.fillStyle = 'rgba(255, 255, 255, 0.24)';
-    roundRectPath(c, b.x + 3, b.y + 2, b.w - 6, Math.max(4, b.h * 0.22), Math.max(3, rad - 3));
-    c.fill();
-  });
-
-  g.fillStyle = textCol;
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  if (opts.subLabel) {
-    fitFont(g, label, opts.fontSize || 13, r.w - 10, 'bold');
-    g.fillText(label, r.x + r.w * 0.5, r.y + r.h * 0.37);
-    fitFont(g, opts.subLabel, MIN_FONT_SIZE, r.w - 8, '600');
-    g.fillText(opts.subLabel, r.x + r.w * 0.5, r.y + r.h * 0.72);
-  } else {
-    fitFont(g, label, opts.fontSize || 13, r.w - 10, 'bold');
-    g.fillText(label, r.x + r.w * 0.5, r.y + r.h * 0.52);
-  }
-
-  if (opts.badgeDot) {
-    g.fillStyle = PALETTE.coral;
-    g.strokeStyle = PALETTE.cream;
-    g.lineWidth = 1.8;
-    g.beginPath();
-    g.arc(r.x + r.w - 5, r.y + 5, 5.5, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
-  }
-
-  if (!opts.disabled) {
-    hits.push({ rect: opts.hitRect || r, action, payload: opts.payload });
-  }
 }
 
 /** The three independent switches; used by the title settings and the pause menu. */
@@ -355,7 +277,7 @@ export function renderFullGame(
   }
 
   // Toast: on the title over the heading, in battle over the city wall, where it hides neither
-  // the status bar nor any button
+  // the status bar nor any button of the dock
   if (state.toastTimer > 0 && state.toastText) {
     const alpha = Math.min(1, state.toastTimer * 2);
     g.save();
@@ -364,7 +286,13 @@ export function renderFullGame(
     setFont(g, 12, 'bold');
     const lineCount = wrapText(state.toastText, tw - 20, (s) => g.measureText(s).width).length;
     const th = 12 + lineCount * 16;
-    const ty = state.phase === 'playing' ? L.gateY + 9 - th * 0.5 : L.hudTop + 4;
+    // Windows fill the middle of the screen, so there the toast moves to the bottom edge
+    const inWindow = state.phase === 'playing' && state.battleModal !== 'none';
+    const ty = inWindow
+      ? L.safeBottom - th
+      : state.phase === 'playing'
+        ? L.gateY + 9 - th * 0.5
+        : L.hudTop + 4;
     const box: Rect = { x: (L.W - tw) * 0.5, y: ty, w: tw, h: th };
     drawToyCard(g, box, PALETTE.woodDark, PALETTE.gold, 14, 2);
     g.fillStyle = PALETTE.creamSoft;
@@ -481,9 +409,12 @@ function renderTitleScreen(
   const activeDiff = DIFFICULTIES[Math.max(0, Math.min(4, state.save.selectedDiff - 1))];
   g.fillStyle = PALETTE.woodDark;
   g.textAlign = 'left';
+  const ordealCount = getActiveOrdeals(state).length;
   const descLine = state.endlessMode
     ? `无尽模式 · 历史最高坚守：${state.save.bestEndlessWave} 波（20波后敌军逐波狂暴）`
-    : `${activeDiff.name}：${activeDiff.introNote}（功勋×${activeDiff.rewardMult}）`;
+    : ordealCount > 0
+      ? `${activeDiff.name}：已加 ${ordealCount} 条天劫词条，在演武场里调整`
+      : `${activeDiff.name}：${activeDiff.introNote}（功勋×${activeDiff.rewardMult}）`;
   drawTextBlock(g, descLine, diffCard.x + 12, diffCard.y + 95, diffCard.w - 126, {
     weight: '600',
     anchor: 'middle',
@@ -523,9 +454,10 @@ function renderTitleScreen(
     },
   );
 
-  // 底部四合一局外养成入口栏
+  // Entrances to the arena and to everything that grows between matches
   const navY = Math.min(L.safeBottom - 56, startY + 74);
   const navItems: Array<{ id: RuntimeState['titleModal']; label: string; dot?: boolean }> = [
+    { id: 'daily', label: '演武场', dot: getDailyRecord(state.save).plays === 0 },
     { id: 'heroes', label: '点将台', dot: state.save.merit >= 100 && state.save.unlockedHeroes.length < 3 },
     { id: 'pets', label: '灵兽录', dot: canBuyPet(state.save) },
     { id: 'talents', label: '天工树', dot: canBuyTalent(state.save) },
@@ -535,12 +467,13 @@ function renderTitleScreen(
       dot: hasDailyRewardLeft(state.save) || WEEKLY_GOALS.some((goal) => isWeeklyClaimable(state.save, goal)),
     },
   ];
-  const navW = (L.W - 36 - 18) / 4;
+  const navGap = 5;
+  const navW = (L.W - 36 - navGap * (navItems.length - 1)) / navItems.length;
   navItems.forEach((item, idx) => {
     drawToyButton(
       g,
       hits,
-      { x: 18 + idx * (navW + 6), y: navY, w: navW, h: 48 },
+      { x: 18 + idx * (navW + navGap), y: navY, w: navW, h: 48 },
       item.label,
       'open_title_modal',
       {
@@ -582,6 +515,7 @@ function renderTitleModal(
     pets: '灵兽录 · 随身光环养成',
     talents: '天工树 · 12节点永久加成',
     codex: '兵符图鉴与悬赏',
+    daily: '演武场',
   };
   g.fillStyle = PALETTE.ink;
   g.textAlign = 'left';
@@ -617,6 +551,11 @@ function renderTitleModal(
     g.textAlign = 'center';
     fitFont(g, '设置会自动保存', 12, card.w - 32, '600');
     g.fillText('设置会自动保存', L.W * 0.5, card.y + 208);
+    return;
+  }
+
+  if (state.titleModal === 'daily') {
+    renderArena(g, state, L, hits, sprites);
     return;
   }
 
@@ -661,7 +600,7 @@ function renderTitleModal(
       );
       const promoY = Math.min(btnY - 9, ultY + ultLines * 13 + 3);
       g.fillStyle = PALETTE.coralDark;
-      const promoText = `10级觉醒：${def.promotions[0].name}(${def.promotions[0].tag}) / ${def.promotions[1].name}(${def.promotions[1].tag})`;
+      const promoText = `觉醒：${def.promotions[0].name}(${def.promotions[0].tag}) / ${def.promotions[1].name}(${def.promotions[1].tag})`;
       fitFont(g, promoText, 10.5, textW, 'bold');
       g.fillText(promoText, textX, promoY);
 
@@ -697,7 +636,7 @@ function renderTitleModal(
           g,
           hits,
           { x: textX + 140, y: btnY, w: 104, h: btnH },
-          state.trialHeroId === hid ? '✓已选试玩' : '限免试玩1局',
+          state.trialHeroId === hid ? '✓已选试玩' : `${adTag()}试玩1局`,
           'trial_hero',
           {
             payload: hid,
@@ -861,7 +800,8 @@ function renderTitleModal(
   );
 
   if (state.codexTab === 'tower') {
-    renderTowerCodexList(g, { x: card.x + 10, y: tabY + 38, w: card.w - 20, h: card.h - 92 }, sprites);
+    const area: Rect = { x: card.x + 10, y: tabY + 40, w: card.w - 20, h: card.h - 94 };
+    renderTowerCodexList(g, state, area, hits, sprites);
     return;
   }
 
@@ -941,7 +881,7 @@ function renderTitleModal(
     {
       fill: PALETTE.coral,
       disabled: claimedAd,
-      subLabel: '首发限免 / 激励视频',
+      subLabel: hasRealAds() ? '看视频领取' : '首发限免',
       fontSize: 11.5,
     },
   );
@@ -951,42 +891,81 @@ function renderTitleModal(
 
 function renderTowerCodexList(
   g: CanvasRenderingContext2D,
+  state: RuntimeState,
   area: Rect,
+  hits: UiActionTarget[],
   sprites: SpriteMap,
 ): void {
-  const step = Math.floor(area.h / TOWER_ORDER.length);
-  const rowH = Math.max(58, step - 5);
+  // Six tiles to choose from; the texts are too long to show all towers at a readable size
+  const cols = 3;
+  const gap = 6;
+  const tileW = (area.w - gap * (cols - 1)) / cols;
+  const tileH = 50;
   TOWER_ORDER.forEach((tid, idx) => {
-    const def = TOWERS[tid];
-    const box: Rect = { x: area.x, y: area.y + idx * step, w: area.w, h: rowH };
-    drawToyCard(g, box, PALETTE.creamSoft, PALETTE.wood, 8, 1);
-
+    const tower = TOWERS[tid];
+    const active = state.codexTower === tid;
+    const tile: Rect = {
+      x: area.x + (idx % cols) * (tileW + gap),
+      y: area.y + Math.floor(idx / cols) * (tileH + gap),
+      w: tileW,
+      h: tileH,
+    };
+    drawToyCard(g, tile, active ? PALETTE.goldSoft : PALETTE.creamSoft, active ? PALETTE.coral : PALETTE.wood, 9, 2);
     g.save();
-    g.translate(box.x + 25, box.y + box.h * 0.5);
-    drawCharacterSlot(g, def.slotKey, 40, sprites[def.slotKey] || null, { star: 3 });
+    g.translate(tile.x + 28, tile.y + tile.h * 0.5 + 1);
+    drawCharacterSlot(g, tower.slotKey, 38, sprites[tower.slotKey] || null, { star: 1 });
     g.restore();
-
-    const tx = box.x + 50;
-    const tw = box.w - 56;
-    const typeTag = `${def.damageType === 'physical' ? '物理' : '法术'}${def.canHitAir ? '·对空' : '·对地'}`;
-    g.fillStyle = PALETTE.ink;
+    g.fillStyle = active ? PALETTE.coralDark : PALETTE.ink;
     g.textAlign = 'left';
-    fitFont(g, `${def.name}（${typeTag} · ${def.roleTag}）`, 11.5, tw, 'bold');
-    g.fillText(`${def.name}（${typeTag} · ${def.roleTag}）`, tx, box.y + 12);
+    fitFont(g, tower.shortName, 14, tileW - 56, 'bold');
+    g.fillText(tower.shortName, tile.x + 52, tile.y + tile.h * 0.52);
+    hits.push({ rect: tile, action: 'pick_codex_tower', payload: tid });
+  });
 
-    g.fillStyle = PALETTE.woodDark;
-    fitFont(g, def.basePerk, 10, tw, '600');
-    g.fillText(def.basePerk, tx, box.y + 26);
+  const def = TOWERS[state.codexTower];
+  const perks = [def.basePerk, def.star3Perk, def.star5Perk].map((perk) => {
+    const [title, desc] = perk.split('：');
+    return { title, desc };
+  });
+  const chipColors = [PALETTE.canvas, PALETTE.coralSoft, PALETTE.goldSoft];
+  const headH = 72;
+  const textW = area.w - 28;
+  const textStyle = { size: 13, weight: '600', lineHeight: 18 };
+  const perkHeights = perks.map((p) => 34 + layoutTextBlock(g, p.desc, textW, textStyle).length * 18);
+  const box: Rect = {
+    x: area.x,
+    y: area.y + (tileH + gap) * 2 + 4,
+    w: area.w,
+    h: headH + perkHeights.reduce((sum, h) => sum + h, 0) + 8,
+  };
+  drawToyCard(g, box, PALETTE.creamSoft, PALETTE.wood, 10, 2);
 
-    g.fillStyle = PALETTE.coralDark;
-    fitFont(g, def.star3Perk, 10, tw, '600');
-    g.fillText(def.star3Perk, tx, box.y + 40);
+  g.save();
+  g.translate(box.x + 38, box.y + 38);
+  drawCharacterSlot(g, def.slotKey, 58, sprites[def.slotKey] || null, { star: 3 });
+  g.restore();
 
-    if (rowH >= 60) {
-      g.fillStyle = PALETTE.goldDark;
-      fitFont(g, def.star5Perk, 10, tw, 'bold');
-      g.fillText(def.star5Perk, tx, box.y + 54);
-    }
+  const tx = box.x + 76;
+  const tw = box.w - 86;
+  const typeTag = `${def.damageType === 'physical' ? '物理' : '法术'}${def.canHitAir ? ' · 可对空' : ' · 仅对地'}`;
+  g.fillStyle = PALETTE.ink;
+  g.textAlign = 'left';
+  fitFont(g, `${def.name}（${typeTag}）`, 14.5, tw, 'bold');
+  g.fillText(`${def.name}（${typeTag}）`, tx, box.y + 26);
+  g.fillStyle = PALETTE.woodDark;
+  fitFont(g, def.roleTag, 12.5, tw, '600');
+  g.fillText(def.roleTag, tx, box.y + 48);
+
+  let y = box.y + headH;
+  perks.forEach((p, i) => {
+    g.fillStyle = chipColors[i];
+    roundRectPath(g, box.x + 10, y, box.w - 20, 22, 6);
+    g.fill();
+    g.fillStyle = PALETTE.ink;
+    fitFont(g, p.title, 13, textW, 'bold');
+    g.fillText(p.title, box.x + 18, y + 11.5);
+    drawTextBlock(g, p.desc, box.x + 14, y + 34, textW, textStyle);
+    y += perkHeights[i];
   });
 }
 
@@ -1072,7 +1051,8 @@ function renderBattleScreen(
   });
 
   // 下波词缀预告胶囊
-  const diffLevel = state.endlessMode ? Math.max(2, state.save.selectedDiff) : state.save.selectedDiff;
+  const matchLevel = getMatchLevel(state);
+  const diffLevel = state.endlessMode ? Math.max(2, matchLevel) : matchLevel;
   const previewWave = buildWaveDef(state.wave, diffLevel);
   const waveAffixes = new Set<AffixId>();
   previewWave.groups.forEach((gr) => gr.affixes.forEach((a) => waveAffixes.add(a)));
@@ -1179,6 +1159,7 @@ function renderBattleScreen(
   drawFieldScene(g, L, state.wave);
   drawUltGround(g, state, L);
   drawTowerTacticalOverlay(g, state, L, nowSec);
+  drawBossStrike(g, state, L);
 
   for (let lane = 0; lane < 3; lane++) {
     const cx = L.laneCenters[lane];
@@ -1317,6 +1298,27 @@ function renderBattleScreen(
       fitFont(c, stars, 9, b.w - 2, 'bold', 7);
       c.fillText(stars, b.x + b.w * 0.5, b.y + 7);
     });
+
+    if (state.drumTimer > 0) {
+      // Rings running up the tower while the drums are beaten
+      const t = (nowSec * 1.6 + slot.index * 0.13) % 1;
+      g.save();
+      g.globalAlpha = (1 - t) * 0.8;
+      g.strokeStyle = PALETTE.coral;
+      g.lineWidth = 2.4;
+      g.beginPath();
+      g.ellipse(slot.cx, slot.cy + 16 - t * 34, 22 - t * 6, 8 - t * 3, 0, 0, Math.PI * 2);
+      g.stroke();
+      g.restore();
+    }
+    if (inst.jam && inst.jam > 0) {
+      const tag: Rect = { x: slot.cx - 20, y: slot.cy - 12, w: 40, h: 19 };
+      drawToyCard(g, tag, PALETTE.slateDark, PALETTE.ink, 5, 1);
+      g.fillStyle = PALETTE.creamSoft;
+      g.textAlign = 'center';
+      fitFont(g, '震停', 11.5, 36, 'bold');
+      g.fillText('震停', slot.cx, slot.cy - 2);
+    }
 
     if (canMergeHere) {
       g.textAlign = 'center';
@@ -1484,7 +1486,7 @@ function renderBattleScreen(
         `重整 ${Math.ceil(hero.respawnTimer)}s`,
         'instant_revive_hero',
         {
-          subLabel: '点此限免起身',
+          subLabel: `${adTag()}立即起身`,
           fill: PALETTE.slateDark,
           fontSize: 10.5,
         },
@@ -1615,15 +1617,18 @@ function renderBattleScreen(
     );
   }
 
-  // 10. 城内左舱：【挑战门 / 试炼秘境】
-  renderChallengeCabin(g, state, L, hits, sprites, nowSec);
+  // 10-11. Challenge gate and forge, or the duel arena in their place
+  if (state.challenge.active) {
+    renderDuelArena(g, state, L, hits, sprites, nowSec);
+  } else {
+    renderChallengeCabin(g, state, L, hits);
+    renderForgeCabin(g, state, L, hits);
+  }
 
-  // 11. 城内右舱：【兵符锻造坊（自动红点一键合成）】
-  renderForgeCabin(g, state, L, hits);
-
-  // 12. 底部拇指主操作坞（召唤 / 限免或拖入回收 / 英雄大招）
+  // 12. Dock: summon, order the next type, free summon (or the selling area) and ultimate
   const summonCost = getCurrentSummonCost(state);
-  drawToyButton(g, hits, L.btnSummon, `召唤机关塔`, 'summon_tower', {
+  const { nextTower } = state;
+  drawToyButton(g, hits, L.btnSummon, nextTower ? `召唤${TOWERS[nextTower].shortName}` : '召唤机关塔', 'summon_tower', {
     subLabel: `消耗 ${summonCost} 金`,
     fill: state.gold >= summonCost ? PALETTE.coral : PALETTE.slateLight,
     textColor: state.gold >= summonCost ? PALETTE.creamSoft : PALETTE.inkSoft,
@@ -1632,27 +1637,32 @@ function renderBattleScreen(
 
   if (draggingTower) {
     const refund = Math.max(5, Math.round(draggingTower.investedGold * getSellRefundRatio(state)));
-    drawToyButton(g, hits, L.btnFreeOrSell, `松手回收`, 'noop', {
+    drawToyButton(g, hits, L.btnSell, `松手回收`, 'noop', {
       subLabel: `返还 +${refund}金`,
       fill: PALETTE.gold,
       textColor: PALETTE.ink,
       fontSize: 13,
     });
   } else {
-    const freeReady = state.freeSummonCooldownWaves <= 0;
-    drawToyButton(
-      g,
-      hits,
-      L.btnFreeOrSell,
-      freeReady ? '限免召唤' : `补给冷却`,
-      'free_summon_ad',
-      {
-        subLabel: freeReady ? '免费出1塔' : `还需${state.freeSummonCooldownWaves}波`,
-        fill: freeReady ? PALETTE.mintForest : PALETTE.slateLight,
-        disabled: !freeReady,
-        fontSize: 12.5,
-      },
-    );
+    const orderCost = getOrderCost(state);
+    const canOrder = nextTower !== null || state.gold >= orderCost;
+    drawToyButton(g, hits, L.btnOrder, '指定', 'toggle_pick_panel', {
+      payload: 'order',
+      subLabel: nextTower ? '已选好' : `${orderCost}金`,
+      fill: state.pickPanel === 'order' || nextTower ? PALETTE.goldSoft : canOrder ? PALETTE.creamSoft : PALETTE.canvas,
+      textColor: canOrder ? PALETTE.ink : PALETTE.inkSoft,
+      fontSize: 14,
+    });
+
+    const freeLeft = MAX_FREE_SUMMONS - state.freeSummonsUsed;
+    const freeWait = state.freeSummonCooldownWaves;
+    const freeReady = freeLeft > 0 && freeWait <= 0;
+    drawToyButton(g, hits, L.btnFree, hasRealAds() ? '视频召唤' : '限免召唤', 'free_summon_ad', {
+      subLabel: freeLeft <= 0 ? '本局用完' : freeReady ? `剩${freeLeft}次` : `再等${freeWait}波`,
+      fill: PALETTE.mintForest,
+      disabled: !freeReady,
+      fontSize: 13,
+    });
   }
 
   const ultReady = hero.respawnTimer <= 0 && hero.ultEnergy >= hero.ultMax;
@@ -1672,6 +1682,10 @@ function renderBattleScreen(
       badgeDot: ultReady,
     },
   );
+
+  if (state.pickPanel !== 'none' && !state.guide && !draggingTower) {
+    renderPickPanel(g, state, L, hits, sprites);
+  }
 
   // 拖拽中的塔浮影
   if (draggingTower && state.drag) {
@@ -1729,6 +1743,7 @@ function renderBattleScreen(
     g.fillText(f.text, f.x, f.y);
     g.restore();
   }
+  renderBossBar(g, state, L);
   drawWaveBanner(g, state, L, sprites);
   drawUltBanner(g, state, L, sprites);
 
@@ -1754,12 +1769,23 @@ function renderTowerInfoCard(
   }
   const def = TOWERS[inst.id];
   const live = getTowerLiveStats(state, idx, L);
-  const cardH = 114;
-  // 浮卡置于远离所选塔的另一半战场，确保既能看清该塔又不遮挡底部操作坞
+  // Perks wrap, so the card is as tall as its text
+  const perkW = L.W - 44;
+  const perkLine = 15;
+  const perks = [
+    { text: def.basePerk, active: true, color: PALETTE.ink },
+    { text: def.star3Perk, active: inst.star >= 3, color: PALETTE.coralDark },
+    { text: def.star5Perk, active: inst.star >= 5, color: PALETTE.coralDark },
+  ].map((p) => {
+    const text = `${p.active ? '✓' : '○'} ${p.text}`;
+    const style = { weight: p.active ? 'bold' : 'normal', lineHeight: perkLine };
+    return { ...p, text, style, lines: layoutTextBlock(g, text, perkW, style).length };
+  });
+  const cardH = 46 + perks.reduce((sum, p) => sum + p.lines * perkLine + 5, 0);
+  // Above the tower when there is room, otherwise below it; never on the tower itself
+  const above = L.battleTop + 6;
   const cardY =
-    slot.row === 0
-      ? Math.max(L.battleTop + 8, L.heroY - cardH - 22)
-      : L.battleTop + 8;
+    above + cardH <= slot.y - 5 ? above : Math.max(slot.y + slot.h + 6, L.heroY - cardH - 22);
   const box: Rect = { x: 12, y: cardY, w: L.W - 24, h: cardH };
   drawToyCard(g, box, PALETTE.cream, PALETTE.coral, 11, 3);
 
@@ -1792,20 +1818,14 @@ function renderTowerInfoCard(
     { fill: PALETTE.canvas, textColor: PALETTE.ink, fontSize: 10.5, radius: 6 },
   );
 
-  const perkW = box.w - 20;
-  g.fillStyle = PALETTE.ink;
-  fitFont(g, `✓ ${def.basePerk}`, 10.5, perkW, '600');
-  g.fillText(`✓ ${def.basePerk}`, box.x + 10, box.y + 52);
-
-  const has3 = inst.star >= 3;
-  g.fillStyle = has3 ? PALETTE.coralDark : PALETTE.inkSoft;
-  fitFont(g, `${has3 ? '✓' : '○'} ${def.star3Perk}`, 10.5, perkW, has3 ? 'bold' : 'normal');
-  g.fillText(`${has3 ? '✓' : '○'} ${def.star3Perk}`, box.x + 10, box.y + 73);
-
-  const has5 = inst.star >= 5;
-  g.fillStyle = has5 ? PALETTE.goldDark : PALETTE.inkSoft;
-  fitFont(g, `${has5 ? '✓' : '○'} ${def.star5Perk}`, 10.5, perkW, has5 ? 'bold' : 'normal');
-  g.fillText(`${has5 ? '✓' : '○'} ${def.star5Perk}`, box.x + 10, box.y + 94);
+  // The button above centers its label
+  g.textAlign = 'left';
+  let perkY = box.y + 52;
+  for (const p of perks) {
+    g.fillStyle = p.active ? p.color : PALETTE.inkSoft;
+    drawTextBlock(g, p.text, box.x + 10, perkY, perkW, p.style);
+    perkY += p.lines * perkLine + 5;
+  }
 }
 
 function renderChallengeCabin(
@@ -1813,154 +1833,57 @@ function renderChallengeCabin(
   state: RuntimeState,
   L: LayoutMetrics,
   hits: UiActionTarget[],
-  sprites: SpriteMap,
-  nowSec: number,
 ): void {
   const box = L.challengeBox;
   const ch = state.challenge;
-  const boss = CHALLENGE_BOSSES[Math.min(CHALLENGE_BOSSES.length - 1, ch.tierIndex)];
-  const inDanger = ch.active && ch.frontlineDanger;
-  const dangerPulse = inDanger ? 0.5 + 0.5 * Math.sin(nowSec * 11) : 0;
-
-  drawToyCard(
-    g,
-    box,
-    inDanger ? (dangerPulse > 0.5 ? '#FFE0D4' : PALETTE.goldSoft) : ch.active ? PALETTE.goldSoft : PALETTE.creamSoft,
-    inDanger ? PALETTE.hpDanger : ch.active ? PALETTE.coral : PALETTE.wood,
-    10,
-    2,
-  );
-
-  if (ch.active) {
-    if (inDanger) {
-      g.save();
-      g.strokeStyle = PALETTE.hpDanger;
-      g.globalAlpha = 0.45 + dangerPulse * 0.55;
-      g.lineWidth = 2.6;
-      roundRectPath(g, box.x - 1, box.y - 1, box.w + 2, box.h + 2, 11);
-      g.stroke();
-      g.restore();
-    }
-
-    // 实时微缩单挑擂台
-    g.fillStyle = inDanger ? PALETTE.hpDanger : PALETTE.coralDark;
-    g.textAlign = 'left';
-    fitFont(
-      g,
-      `单挑${boss.name} (${ch.timer.toFixed(1)}s)`,
-      11,
-      inDanger ? box.w - 80 : box.w - 16,
-      'bold',
-    );
-    g.fillText(`单挑${boss.name} (${ch.timer.toFixed(1)}s)`, box.x + 8, box.y + 13);
-
-    if (inDanger) {
-      const pill: Rect = { x: box.x + box.w - 72, y: box.y + 4, w: 66, h: 16 };
-      g.fillStyle = dangerPulse > 0.4 ? PALETTE.hpDanger : PALETTE.coral;
-      roundRectPath(g, pill.x, pill.y, pill.w, pill.h, 5);
-      g.fill();
-      g.fillStyle = PALETTE.creamSoft;
-      g.textAlign = 'center';
-      fitFont(g, '⚠正面告急', 9.5, pill.w - 4, 'bold', 8.5);
-      g.fillText('⚠正面告急', pill.x + pill.w * 0.5, pill.y + 8.5);
-    }
-
-    // Boss 血条
-    const ratioRect: Rect = { x: box.x + 8, y: box.y + 22, w: box.w - 16, h: 7 };
-    g.fillStyle = PALETTE.woodDark;
-    g.fillRect(ratioRect.x, ratioRect.y, ratioRect.w, ratioRect.h);
-    g.fillStyle = PALETTE.coral;
-    g.fillRect(
-      ratioRect.x,
-      ratioRect.y,
-      ratioRect.w * Math.max(0, ch.bossHp / Math.max(1, ch.bossMaxHp)),
-      ratioRect.h,
-    );
-
-    // 左右对决微缩小人
-    const heroDef = HEROES[state.hero.id];
-    const duelHeroSlot =
-      state.hero.promotion && sprites[`promo_${state.hero.promotion}`]
-        ? `promo_${state.hero.promotion}`
-        : heroDef.slotKey;
-    const TRIAL_BOSS_SLOTS = ['boss_trial', 'boss_qiongqi', 'boss_taotie', 'boss_hundun'];
-    const trialBossSlot =
-      TRIAL_BOSS_SLOTS[Math.min(TRIAL_BOSS_SLOTS.length - 1, ch.tierIndex)] || 'boss_trial';
-
-    // In the duel the opponent always stands on the right
-    const duelPose = resolveHeroAnimPose(state.hero, nowSec);
-    g.save();
-    g.translate(box.x + 48 - duelPose.offsetY * 1.6, box.y + 44);
-    drawCharacterSlot(g, duelHeroSlot, 32, sprites[duelHeroSlot] || null, {
-      promotion: state.hero.promotion,
-      frameIndex: duelPose.frameIndex,
-      stretch: duelPose.stretch,
-    });
-    g.restore();
-
-    g.save();
-    g.translate(box.x + box.w - 48, box.y + 44);
-    drawCharacterSlot(g, trialBossSlot, 34, sprites[trialBossSlot] || null, {
-      hurtFlash: ch.bossHurtFlash,
-    });
-    g.restore();
-
-    drawToyButton(
-      g,
-      hits,
-      L.btnChallengeAction,
-      inDanger ? '⚠ 速撤守城 (救家!)' : '撤回守城 (弃票救家)',
-      'retreat_challenge',
-      {
-        fill: inDanger ? (dangerPulse > 0.5 ? PALETTE.hpDanger : PALETTE.coral) : PALETTE.wood,
-        fontSize: 11.5,
-        radius: 7,
-        badgeDot: inDanger,
-      },
-    );
-    return;
-  }
+  const boss = getDuelBoss(state);
+  drawToyCard(g, box, PALETTE.creamSoft, PALETTE.wood, 10, 2);
 
   g.fillStyle = PALETTE.ink;
   g.textAlign = 'left';
   fitFont(g, `挑战门 · ${boss.name}`, 11.5, box.w - 16, 'bold');
   g.fillText(`挑战门 · ${boss.name}`, box.x + 8, box.y + 15);
 
+  const locked = state.wave < 3;
   g.fillStyle = PALETTE.inkSoft;
-  const subInfo =
-    state.wave < 3
-      ? '第3波解锁：20秒单挑爆稀有材料'
-      : ch.cooldownWaves > 0
-        ? `秘境整备中（下波可再次开启）`
-        : `胜获稀有材料×${boss.rareDrops} + ${boss.rewardGold}金`;
-  drawTextBlock(g, subInfo, box.x + 8, box.y + 38, box.w - 16, {
+  const subInfo = locked
+    ? '第3波解锁：单挑首领赢稀有材料'
+    : ch.cooldownWaves > 0
+      ? '秘境整备中，英雄先守城'
+      : `胜得稀有材料×${boss.rareDrops}、${boss.rewardGold}金；凶险档奖励翻倍`;
+  drawTextBlock(g, subInfo, box.x + 8, box.y + 37, box.w - 16, {
     weight: '600',
     lineHeight: 14,
     anchor: 'middle',
   });
 
-  const canEnter =
-    state.wave >= 3 &&
-    ch.cooldownWaves === 0 &&
-    state.hero.respawnTimer <= 0 &&
-    state.gold >= boss.ticketCost;
-  drawToyButton(
-    g,
-    hits,
-    L.btnChallengeAction,
-    state.wave < 3
-      ? '第3波开启'
-      : ch.cooldownWaves > 0
-        ? `冷却 ${ch.cooldownWaves} 波`
-        : `进门单挑 (${boss.ticketCost}金)`,
-    'start_challenge',
-    {
-      fill: canEnter ? PALETTE.coral : PALETTE.slateLight,
-      disabled: !canEnter,
-      fontSize: 11.5,
+  const r = L.btnChallengeAction;
+  if (locked || ch.cooldownWaves > 0) {
+    drawToyButton(g, hits, r, locked ? '第3波开启' : `冷却 ${ch.cooldownWaves} 波`, 'start_challenge', {
+      disabled: true,
+      fontSize: 12.5,
       radius: 7,
-    },
-  );
+    });
+    return;
+  }
+  const w = (r.w - 6) / 2;
+  (['normal', 'fierce'] as const).forEach((mode, i) => {
+    const ticket = getDuelTicket(state, mode);
+    drawToyButton(
+      g,
+      hits,
+      { x: r.x + i * (w + 6), y: r.y, w, h: r.h },
+      `${DUEL_MODES[mode].name} ${ticket}金`,
+      'start_challenge',
+      {
+        payload: mode,
+        fill: mode === 'fierce' ? PALETTE.coralDark : PALETTE.coral,
+        disabled: state.hero.respawnTimer > 0 || state.gold < ticket,
+        fontSize: 12.5,
+        radius: 7,
+      },
+    );
+  });
 }
 
 function renderForgeCabin(
@@ -1988,8 +1911,8 @@ function renderForgeCabin(
   g.textAlign = 'left';
   const header =
     setTags.length > 0
-      ? `兵符坊(${state.craftedEquips.length}/6)·${setTags.join('/')}`
-      : `兵符锻造 (${state.craftedEquips.length}/6件)`;
+      ? `兵符 ${state.craftedEquips.length}/${EQUIP_PAIRS.length} · ${setTags.join('/')}`
+      : `兵符锻造 ${state.craftedEquips.length}/${EQUIP_PAIRS.length} ▸`;
   fitFont(g, header, 11, box.w - 14, 'bold');
   g.fillText(header, box.x + 8, box.y + 15);
 
@@ -2004,36 +1927,49 @@ function renderForgeCabin(
     g.fillText(`${m.shortName}:${state.materials[mid]}`, mx, box.y + 37);
   });
 
+  // The upper half opens the window with all recipes
+  hits.push({ rect: { x: box.x, y: box.y, w: box.w, h: L.btnForgeCraft.y - box.y - 2 }, action: 'open_forge_modal' });
+
   if (craftable.length > 0) {
-    const nextEq = EQUIPMENTS[craftable[0]];
-    drawToyButton(g, hits, L.btnForgeCraft, `合成${nextEq.name.slice(0, 4)}`, 'craft_quick', {
-      payload: craftable[0],
+    drawToyButton(g, hits, L.btnForgeCraft, '选兵符', 'open_forge_modal', {
+      subLabel: '材料已齐',
       fill: PALETTE.coral,
-      fontSize: 11,
+      fontSize: 13.5,
       badgeDot: true,
       radius: 7,
     });
   } else if (canRefine(state)) {
     const cost = getRefineCost(state);
-    drawToyButton(g, hits, L.btnForgeCraft, `精锻塔 ${cost}金`, 'refine_towers', {
-      fill: state.gold >= cost ? PALETTE.gold : PALETTE.canvas,
-      textColor: state.gold >= cost ? PALETTE.ink : PALETTE.inkSoft,
-      fontSize: 11,
+    const rich = state.gold >= cost;
+    drawToyButton(g, hits, L.btnForgeCraft, '精锻塔', 'toggle_pick_panel', {
+      payload: 'refine',
+      subLabel: `${cost}金`,
+      fill: rich ? PALETTE.gold : PALETTE.canvas,
+      textColor: rich ? PALETTE.ink : PALETTE.inkSoft,
+      fontSize: 13.5,
       radius: 7,
     });
   } else {
-    drawToyButton(g, hits, L.btnForgeCraft, '材料收集中', 'open_forge_modal', {
+    drawToyButton(g, hits, L.btnForgeCraft, '看配方', 'open_forge_modal', {
+      subLabel: '材料收集中',
       fill: PALETTE.canvas,
       textColor: PALETTE.ink,
-      fontSize: 11,
+      fontSize: 13.5,
       radius: 7,
     });
   }
 
-  drawToyButton(g, hits, L.btnForgeCodex, '配方', 'open_forge_modal', {
-    fill: PALETTE.cream,
-    textColor: PALETTE.ink,
-    fontSize: 11,
+  const drumCost = getDrumCost(state);
+  const beating = state.drumTimer > 0;
+  drawToyButton(g, hits, L.btnDrum, beating ? '强攻中' : '擂鼓', 'beat_drums', {
+    subLabel: beating
+      ? `${Math.ceil(state.drumTimer)}秒`
+      : state.drumCd > 0
+        ? `等${Math.ceil(state.drumCd)}秒`
+        : `${drumCost}金`,
+    fill: beating ? PALETTE.gold : state.drumCd > 0 || state.gold < drumCost ? PALETTE.canvas : PALETTE.mintForest,
+    textColor: beating || state.drumCd > 0 || state.gold < drumCost ? PALETTE.ink : PALETTE.creamSoft,
+    fontSize: 13.5,
     radius: 7,
   });
 }
@@ -2052,7 +1988,15 @@ function renderBattleModal(
 
   // 所有局内弹窗同样置于 L.hudTop + 8 之下，避开右上胶囊
   if (state.battleModal === 'promotion') {
-    const card: Rect = { x: 16, y: L.hudTop + 34, w: L.W - 32, h: 370 };
+    const promos = HEROES[state.hero.id].promotions;
+    // Both boxes get the height of the longer description, so the button never covers text
+    const descW = L.W - 144;
+    const descLines = Math.max(
+      ...promos.map((p) => layoutTextBlock(g, p.desc, descW, { weight: '600' }).length),
+    );
+    const btnTop = Math.max(82, 46 + descLines * 15 + 2);
+    const boxH = btnTop + 42;
+    const card: Rect = { x: 16, y: L.hudTop + 34, w: L.W - 32, h: 72 + (boxH + 12) * 2 + 4 };
     drawToyCard(g, card, PALETTE.cream, PALETTE.coral, 14, 5);
 
     g.fillStyle = PALETTE.coralDark;
@@ -2063,9 +2007,8 @@ function renderBattleModal(
     fitFont(g, '选择觉醒方向并立即回满生命与大招能量', 11.5, card.w - 24, '600');
     g.fillText('选择觉醒方向并立即回满生命与大招能量', L.W * 0.5, card.y + 50);
 
-    const promos = HEROES[state.hero.id].promotions;
     promos.forEach((p: { id: PromotionId; name: string; tag: string; desc: string }, idx: number) => {
-      const box: Rect = { x: card.x + 14, y: card.y + 72 + idx * 138, w: card.w - 28, h: 124 };
+      const box: Rect = { x: card.x + 14, y: card.y + 72 + idx * (boxH + 12), w: card.w - 28, h: boxH };
       drawToyCard(g, box, PALETTE.goldSoft, PALETTE.woodDark, 12, 3);
 
       const promoSlot = `promo_${p.id}`;
@@ -2086,12 +2029,12 @@ function renderBattleModal(
       g.fillText(`【${p.name}】 · ${p.tag}`, box.x + 72, box.y + 24);
 
       g.fillStyle = PALETTE.woodDark;
-      drawTextBlock(g, p.desc, box.x + 72, box.y + 46, box.w - 84, { weight: '600' });
+      drawTextBlock(g, p.desc, box.x + 72, box.y + 46, descW, { weight: '600' });
 
       drawToyButton(
         g,
         hits,
-        { x: box.x + 12, y: box.y + 82, w: box.w - 24, h: 34 },
+        { x: box.x + 12, y: box.y + btnTop, w: box.w - 24, h: 34 },
         `觉醒为 ${p.name}`,
         'pick_promotion',
         { payload: p.id, fill: PALETTE.coral, fontSize: 13, hitRect: box },
@@ -2171,7 +2114,7 @@ function renderBattleModal(
         w: (card.w - 38) * 0.52,
         h: 44,
       },
-      state.rerollAdUsedThisModal ? '本轮已免费换过' : '限免免费换一批',
+      state.rerollAdUsedThisModal ? '本轮已换过' : `${adTag()}换一批`,
       'reroll_cards_ad',
       {
         fill: PALETTE.gold,
@@ -2184,79 +2127,12 @@ function renderBattleModal(
   }
 
   if (state.battleModal === 'forge') {
-    const card: Rect = { x: 12, y: L.hudTop + 8, w: L.W - 24, h: L.safeBottom - L.hudTop - 22 };
-    drawToyCard(g, card, PALETTE.cream, PALETTE.woodDark, 14, 5);
-    g.fillStyle = PALETTE.ink;
-    g.textAlign = 'left';
-    fitFont(g, '兵符锻造配方与套装一览', 15, card.w - 80, 'bold');
-    g.fillText('兵符锻造配方与套装一览', card.x + 12, card.y + 24);
-    drawToyButton(
-      g,
-      hits,
-      { x: card.x + card.w - 72, y: card.y + 6, w: 62, h: 34 },
-      '返回',
-      'close_battle_modal',
-      { fill: PALETTE.canvas, textColor: PALETTE.ink, fontSize: 12 },
-    );
+    renderForgeWindow(g, state, L, hits);
+    return;
+  }
 
-    const matText = MATERIAL_ORDER.map((m) => `${MATERIALS[m].name}:${state.materials[m]}`).join('  ');
-    g.fillStyle = PALETTE.woodDark;
-    g.textAlign = 'left';
-    fitFont(g, `材料 ${matText}`, 11.5, card.w - 24, 'bold');
-    g.fillText(`材料 ${matText}`, card.x + 12, card.y + 52);
-
-    // Six rows share what is left between the header and the set bonuses
-    const setAreaH = 70;
-    const step = Math.min(76, Math.floor((card.h - 64 - setAreaH) / EQUIP_ORDER.length));
-    EQUIP_ORDER.forEach((eqId, idx) => {
-      const eq = EQUIPMENTS[eqId];
-      const owned = hasEquip(state, eqId);
-      const canMake = getCraftableEquips(state).includes(eqId);
-      const box: Rect = { x: card.x + 10, y: card.y + 64 + idx * step, w: card.w - 20, h: step - 5 };
-      drawToyCard(g, box, owned ? PALETTE.mintLight : canMake ? PALETTE.goldSoft : PALETTE.creamSoft, PALETTE.wood, 8, 1);
-
-      const recipeStr = Object.entries(eq.recipe)
-        .map(([k, v]) => `${MATERIALS[k as keyof typeof MATERIALS].name}×${v}`)
-        .join(' + ');
-      const setTag = eq.setId ? ` [${EQUIP_SETS[eq.setId].name}]` : '';
-      g.fillStyle = PALETTE.ink;
-      g.textAlign = 'left';
-      const midY = box.y + box.h * 0.5;
-      fitFont(g, `${eq.name}${setTag}`, 12.5, box.w - 88, 'bold');
-      g.fillText(`${eq.name}${setTag}`, box.x + 8, midY - 18);
-
-      g.fillStyle = PALETTE.woodDark;
-      fitFont(g, `配方：${recipeStr}`, 11.5, box.w - 88, '600');
-      g.fillText(`配方：${recipeStr}`, box.x + 8, midY);
-
-      g.fillStyle = PALETTE.inkSoft;
-      fitFont(g, eq.desc, 11.5, box.w - 88, 'normal');
-      g.fillText(eq.desc, box.x + 8, midY + 18);
-
-      drawToyButton(
-        g,
-        hits,
-        { x: box.x + box.w - 76, y: midY - 19, w: 66, h: 38 },
-        owned ? '已激活' : canMake ? '合成' : '缺材料',
-        'craft_equip',
-        {
-          payload: eqId,
-          fill: owned ? PALETTE.mintForest : PALETTE.coral,
-          disabled: owned || !canMake,
-          fontSize: 11.5,
-        },
-      );
-    });
-
-    let setY = card.y + 64 + EQUIP_ORDER.length * step + 8;
-    g.fillStyle = PALETTE.coralDark;
-    g.textAlign = 'left';
-    for (const line of [
-      `镇岳套：${EQUIP_SETS.zhenyue.bonusDesc}`,
-      `龙凤套：${EQUIP_SETS.longfeng.bonusDesc}`,
-    ]) {
-      setY += drawTextBlock(g, line, card.x + 12, setY, card.w - 24, { weight: 'bold', lineHeight: 14 }) * 14 + 2;
-    }
+  if (state.battleModal === 'draft') {
+    renderDraftWindow(g, state, L, hits, sprites);
     return;
   }
 
@@ -2311,7 +2187,9 @@ function renderBattleModal(
     if (state.affixTab === 'tower') {
       renderTowerCodexList(
         g,
+        state,
         { x: card.x + 10, y: tabY + 36, w: card.w - 20, h: card.h - 86 },
+        hits,
         sprites,
       );
       return;
@@ -2368,7 +2246,7 @@ function renderBattleModal(
       g,
       hits,
       { x: card.x + 20, y: card.y + 108, w: card.w - 40, h: 48 },
-      '限免紧急加固 · 继续守关',
+      `${adTag()}紧急加固 · 继续守关`,
       'revive_gate_ad',
       { fill: PALETTE.coral, fontSize: 14 },
     );
@@ -2520,18 +2398,22 @@ function renderBuildOverview(
   );
 
   g.fillStyle = PALETTE.mintForest;
-  const refineTxt = b.refineLevel > 0 ? ` · 塔精锻+${b.refineLevel}(+${b.refineLevel * 18}%)` : '';
-  fitFont(g, `灵兽：${b.petName} Lv.${b.petLevel} [${b.petAuraName}]${refineTxt}`, 10.5, tw, 'bold');
-  g.fillText(`灵兽：${b.petName} Lv.${b.petLevel} [${b.petAuraName}]${refineTxt}`, tx, heroBox.y + 75);
+  const refined = TOWER_ORDER.filter((id) => state.refineLevels[id] > 0)
+    .map((id) => `${TOWERS[id].shortName.slice(0, 1)}${state.refineLevels[id]}`)
+    .join(' ');
+  const petTxt = `灵兽：${b.petName} Lv.${b.petLevel} [${b.petAuraName}]`;
+  fitFont(g, petTxt, 10.5, tw, 'bold');
+  g.fillText(petTxt, tx, heroBox.y + 75);
 
   // 2. 已锻造兵符与激活套装
   const eqBox: Rect = { x: area.x, y: heroBox.y + heroBox.h + 8, w: area.w, h: 66 };
   drawToyCard(g, eqBox, PALETTE.creamSoft, PALETTE.woodLight, 9, 1);
 
   g.fillStyle = PALETTE.ink;
-  const setStr = b.sets.length > 0 ? ` · 已激活 ${b.sets.join(' / ')}` : '';
-  fitFont(g, `已锻兵符 (${state.craftedEquips.length}/6)${setStr}`, 11.5, eqBox.w - 16, 'bold');
-  g.fillText(`已锻兵符 (${state.craftedEquips.length}/6)${setStr}`, eqBox.x + 8, eqBox.y + 15);
+  const setStr = (b.sets.length > 0 ? ` · ${b.sets.join('/')}` : '') + (refined ? ` · 精锻 ${refined}` : '');
+  const forged = `已锻兵符 (${state.craftedEquips.length}/${EQUIP_PAIRS.length})${setStr}`;
+  fitFont(g, forged, 11.5, eqBox.w - 16, 'bold');
+  g.fillText(forged, eqBox.x + 8, eqBox.y + 15);
 
   if (state.craftedEquips.length === 0) {
     g.fillStyle = PALETTE.inkSoft;
@@ -2625,7 +2507,8 @@ function renderSettlementModal(
 
   const st = state.settlement;
   const won = state.phase === 'won';
-  const cardH = Math.min(448, L.safeBottom - L.hudTop - 20);
+  const adviceH = st?.advice ? 108 : 0;
+  const cardH = Math.min(448 + (adviceH ? adviceH + 8 : 0), L.safeBottom - L.hudTop - 16);
   const cardY = Math.max(L.hudTop + 12, Math.round((L.hudTop + L.safeBottom - cardH) * 0.5));
   const card: Rect = { x: 20, y: cardY, w: L.W - 40, h: cardH };
   drawToyCard(g, card, PALETTE.cream, won ? PALETTE.goldDark : PALETTE.woodDark, 16, 6);
@@ -2637,7 +2520,11 @@ function renderSettlementModal(
 
   if (st) {
     const lines = [
-      st.endless ? `无尽坚守波次：${st.wavesCleared} 波` : `通关进度：难${st.difficulty} · ${st.wavesCleared}/15 波`,
+      st.dailyScore !== null
+        ? `每日阵局：${st.wavesCleared}/15 波 · ${st.dailyScore} 分${st.dailyRecord ? '（今日新高！）' : ''}`
+        : st.endless
+          ? `无尽坚守波次：${st.wavesCleared} 波`
+          : `通关进度：难${st.difficulty}${st.ordeals > 0 ? ` +${st.ordeals}词条` : ''} · ${st.wavesCleared}/15 波`,
       `歼灭魔军：${st.kills}   ｜   挑战门胜场：${st.challengesWon}`,
       `锻造兵符：${st.equipsCrafted} 件   ｜   获得功勋：+${st.meritEarned}${st.doubled ? ' (已双倍!)' : ''}`,
     ];
@@ -2713,8 +2600,13 @@ function renderSettlementModal(
       g.fillText(topLegend, reportBox.x + 10, reportBox.y + 84);
     }
 
-    const btnBaseY = card.y + card.h - (st.doubled ? 104 : 156);
-    if (!st.doubled) {
+    if (st.advice) {
+      const top = reportBox.y + reportBox.h + 8;
+      drawDefeatAdvice(g, st.advice, { x: reportBox.x, y: top, w: reportBox.w, h: adviceH }, hits);
+    }
+
+    const btnBaseY = card.y + card.h - 152;
+    if (!st.doubled && st.meritEarned > 0) {
       drawToyButton(
         g,
         hits,
@@ -2722,7 +2614,7 @@ function renderSettlementModal(
         `双倍领取功勋 (+${st.meritEarned})`,
         'double_merit_ad',
         {
-          subLabel: '首发限免 / 激励视频',
+          subLabel: hasRealAds() ? '看视频领取' : '首发限免',
           fill: PALETTE.gold,
           textColor: PALETTE.ink,
           fontSize: 13.5,

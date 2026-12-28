@@ -11,10 +11,16 @@
   - **重甲盾卫（力）**：高阻挡横扫 + 大招【镇关金钟】（全场震晕减速、护盾、修城门）；10 级二选一觉醒 **不动明王（反伤巨坦）** / **裂地猛将（跨道震地）**。
   - **追风游侠（敏）**：远程连射优先锁精英与飞行 + 大招【漫天箭雨】；10 级二选一觉醒 **追风神射（三连暴击穿透）** / **毒影刺客（奇毒斩杀）**。
   - **玄雷方士（智）**：法术溅射破物免 + 大招【九霄天雷阵】；10 级二选一觉醒 **雷法真人（连锁神雷）** / **冰魄术士（全场冰封）**。
-- **挑战门（试炼秘境）双线抉择**：第 3 波起可花门票随时进门限时 20 秒单挑秘境 BOSS；单挑期间**正面三路失去英雄驻守，全靠防御塔硬撑**（可随时点“撤回守城”弃票救家），击败必爆稀有锻造材料与功勋。
-- **兵符锻造与双两件套**：玄铁、赤铜、龙鳞、凤羽 4 种材料，6 件战技兵符与 **镇岳两件套 / 龙凤两件套**；集齐配方自动亮红点一键合成，首次合成永久点亮局外图鉴属性。
-- **经济博弈与七大词缀**：提前开波换赏金、每波余额 `+10%` 存钱吃息；难 1～难 5 递进解锁 **疾行、护盾、飞行、分裂、物免、魔免、治疗** 7 大词缀，通关难 1 解锁 **无尽冲榜模式**（20 波后敌军逐波狂暴）；第 6 波起可在兵符坊花余钱 **精锻塔**，全军塔伤害每级 +6%。
-- **轻量化局外养成 & 纯 IAA 兼容**：3 只随行灵兽光环（炎鬃幼麟 / 灵甲玄龟 / 霜啸白虎）、12 节点天工树、每日签到军资、每周目标；未开通流量主时所有激励点自动切换为“首发限免”零报错发奖。
+- **布阵与指定**：开局从 6 种塔里选 4 种出战，本局只会召唤到这 4 种；花少量金币可以**指定**下一座塔的种类，也可以**擂鼓强攻**，让全塔攻速在 8 秒内 +35%。
+- **挑战门（试炼秘境）双线抉择**：第 3 波起可花门票单挑秘境 BOSS，一场约 7～10 秒，分普通、凶险两档；BOSS 蓄力时看准时机**闪避**，或用大招打断它，能让它露出破绽。单挑期间**正面三路失去英雄驻守，全靠防御塔硬撑**（可随时点“撤回”弃票救家），击败必得稀有锻造材料与功勋。
+- **兵符二选一与双两件套**：玄铁、赤铜、龙鳞、凤羽 4 种材料，6 件兵符分成 3 组，每组只能锻造一件，可以凑出 **镇岳两件套 / 龙凤两件套**；首次合成永久点亮局外图鉴属性。
+- **三段首领**：第 15 波魔尊分三段：普通强攻、召唤魔兵、裂地重击。裂地会震停附近的塔，放大招可以打断。
+- **经济博弈与七大词缀**：提前开波换赏金、每波余额 `+10%` 存钱吃息；难 1～难 5 递进解锁 **疾行、护盾、飞行、分裂、物免、魔免、治疗** 7 大词缀，通关难 1 解锁 **无尽冲榜模式**（20 波后敌军逐波狂暴）；第 6 波起可在兵符坊花余钱 **精锻塔**，每次选一种塔，这种塔的伤害每级 +18%。
+- **演武场**：**每日阵局**所有人的主将、塔和敌人都一样，不受养成影响，记录当天最高分并进入微信好友榜；通关难 5 后开放 6 条**天劫词条**，可以叠加到难 5 上换取更多功勋。
+- **失败建议**：战败后指出漏得最多的敌人和改进办法，并直接跳到能提升的养成页面。
+- **轻量化局外养成 & 纯 IAA 兼容**：3 只随行灵兽光环（炎鬃幼麟 / 灵甲玄龟 / 霜啸白虎）、12 节点天工树、每日签到军资、每周目标；7 个激励视频入口都有每日次数上限，未开通流量主时自动切换为“首发限免”零报错发奖。
+
+**In short (English):** pick 4 of 6 tower types before a match, order the next summon or beat the drums for a short burst; duel bosses at the challenge gate in two grades by dodging or interrupting charged hits; forge one talisman out of each of 3 pairs and refine one tower type at a time; the final boss fights in three phases. The arena offers a daily match that is the same for everyone, with a WeChat friend ranking, and stackable ordeals after difficulty 5. A defeat shows what broke the gate and leads to the upgrade that helps. All 7 rewarded-video slots have daily limits and pay out for free until an ad unit is configured.
 
 ---
 
@@ -26,14 +32,17 @@
 - [src/render/](file:///Users/xuh/Desktop/aiProjects/rpgGame/src/render)：A-Pose 国风潮玩角色/机关塔渲染器、3×2 离线战术微标图集与单 Canvas 全界面 UI
 - [src/audio/sfx.ts](file:///Users/xuh/Desktop/aiProjects/rpgGame/src/audio/sfx.ts)：零外部音频文件的 WebAudio 离线合成音效
 - [tests/balance.test.ts](file:///Users/xuh/Desktop/aiProjects/rpgGame/tests/balance.test.ts)：配置规模校验与三大英雄 15 波全流程模拟测试
+- [tests/systems.test.ts](tests/systems.test.ts)：布阵、擂鼓、单挑、三段首领、词条、每日阵局等机制测试 / tests of the match mechanics
+- [tests/layout.test.ts](tests/layout.test.ts)：在 4 种屏幕上检查每个窗口的文字有没有出框、重叠或被盖住 / checks all texts on 4 screens
+- [wx-minigame/openDataContext/](wx-minigame/openDataContext)：微信好友榜，只在微信里运行 / friend ranking, runs only in WeChat
 - [dist/index.html](file:///Users/xuh/Desktop/aiProjects/rpgGame/dist/index.html)：单文件离线可玩 Web 包
 - [wx-minigame/](file:///Users/xuh/Desktop/aiProjects/rpgGame/wx-minigame)：微信开发者工具可直接导入运行的 `< 4 MB` 微信小游戏工程
 
 ```bash
 npm run build   # 类型检查、压缩打包 game.js 并同步贴图到 Web 和微信小游戏；小游戏目录超过 3.5 MB 时失败
                 # Typecheck, minify and package; fails when wx-minigame exceeds 3.5 MB
-npm test        # 运行全部测试，包含 3 英雄 × 5 难度各 100 局的通关率检查
-                # Run all tests, including win rates over 100 matches per hero and difficulty
+npm test        # 运行全部测试，包含 3 英雄 × 5 难度各 300 局的通关率检查
+                # Run all tests, including win rates over 300 matches per hero and difficulty
 npm run assets  # 从 assets-master/ 重新生成全部贴图和图集
                 # Rebuild all sprites and atlases from assets-master/
 npm run assets:pack # 只改了 assets/*.png 时，重新裁边并合并图集

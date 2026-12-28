@@ -28,3 +28,27 @@
 - **图 01（启动页适龄提示）**：**必须截取微信原生启动页自带的官方绿色 `CADPA 8+ / 12+` 适龄角标**，严禁在 Canvas 内自绘非标准绿色适龄胶囊（会被判定样式不规范打回）。
 - **右上角胶囊避让**：所有右上角分数、计时器、设置按钮顶部须低于 `y = 88px`（竖屏），运行 `game_studio_playtest({ path, platform: "wechat" })` 可直接预览胶囊叠层截图。
 - **无死链广告按钮**：流量主满 100 UV 开通前，保持 `wx-config.js` 中 `adUnitIds.default: ""` 与 `noAdFallbackMode: "free"`，杜绝“广告加载失败”弹窗导致审核驳回。
+
+## 五、好友榜与激励视频上线步骤 / Friend ranking and rewarded videos
+
+**好友榜**
+1. 在 `mp.weixin.qq.com` 的「设置 → 游戏 → 排行榜设置」里新增排行榜，字段名填 `daily_score`，按分数从高到低排列。
+2. 在用户隐私保护指引里说明会用到「微信朋友信息」，用途写“展示好友的每日阵局成绩”。
+3. 用两个互为好友的微信号在真机上各打一局今日阵局，确认演武场的好友榜能看到对方。
+4. 有了好友榜，第三部分第 5 条要补充一句：“好友榜只在微信开放数据域内展示好友昵称、头像和分数，游戏本身无法读取”。
+
+**激励视频**
+1. 开通流量主后新建激励视频广告位，把 ID 填进 `wx-config.js` 的 `adUnitIds.default`。按钮上的“限免”会自动变成“看视频”。
+2. 想分别统计每个入口时，再给同名的位置单独填 ID；没填的仍用 `default`。
+3. 每个入口都有每日次数上限，见 `src/config/progression.ts` 的 `AD_DAILY_LIMITS`；每局的免费召唤最多 3 次。
+
+**Friend ranking**
+1. Add a ranking in `mp.weixin.qq.com` under Settings → Game → Ranking, with the key `daily_score`, highest score first.
+2. State in the privacy guideline that WeChat friend information is used "to show friends' scores of the daily match".
+3. Check it on real phones with two accounts that are friends: both play the daily match, then open the ranking in the arena.
+4. Extend item 5 of part three: names, avatars and scores of friends are only shown inside WeChat's open data context and cannot be read by the game.
+
+**Rewarded videos**
+1. Create a rewarded video unit and put its id into `adUnitIds.default` in `wx-config.js`. The buttons then say "watch a video" instead of "free".
+2. Give a slot its own id only to measure it separately; slots without one use `default`.
+3. Every slot has a daily limit (`AD_DAILY_LIMITS` in `src/config/progression.ts`), and a match allows 3 free summons.

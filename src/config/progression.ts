@@ -1,13 +1,22 @@
 import {
+  AdSlot,
+  DailyRecord,
   PetDef,
   PetId,
   SaveData,
   TalentDef,
+  TowerId,
   WeeklyGoalDef,
   WeeklyGoalId,
   WeeklyProgress,
 } from '../types';
 import { PALETTE } from './palette';
+import { TOWER_ORDER } from './towers';
+import { ORDEALS } from './waves';
+
+/** Tower types taken into a match, out of the six there are. */
+export const POOL_SIZE = 4;
+export const DEFAULT_PICKS: TowerId[] = ['arrow', 'cannon', 'ice', 'thunder'];
 
 export const PET_ORDER: PetId[] = ['qilin', 'xuanwu', 'baihu'];
 
@@ -108,8 +117,45 @@ export function hasDailyRewardLeft(save: SaveData, nowMs: number = Date.now()): 
 export const WEEKLY_GOALS: WeeklyGoalDef[] = [
   { id: 'win', name: '守关得胜 5 次', target: 5, reward: 200 },
   { id: 'duel', name: '击败挑战门首领 15 个', target: 15, reward: 150 },
-  { id: 'craft', name: '锻造兵符 20 件', target: 20, reward: 150 },
+  { id: 'craft', name: '锻造兵符 12 件', target: 12, reward: 150 },
 ];
+
+/** Rewarded videos per day and slot; the counts start again at 00:00 Beijing time. */
+export const AD_DAILY_LIMITS: Record<AdSlot, number> = {
+  revive: 3,
+  freeSummon: 12,
+  heroRevive: 5,
+  reroll: 6,
+  trialHero: 3,
+  dailySupply: 1,
+  doubleCoins: 5,
+};
+
+export function getAdsLeft(save: SaveData, slot: AdSlot, nowMs: number = Date.now()): number {
+  const used = save.adCounts.key === getDailyKey(nowMs) ? save.adCounts.counts[slot] || 0 : 0;
+  return Math.max(0, AD_DAILY_LIMITS[slot] - used);
+}
+
+export function countAd(save: SaveData, slot: AdSlot, nowMs: number = Date.now()): void {
+  const key = getDailyKey(nowMs);
+  if (save.adCounts.key !== key) save.adCounts = { key, counts: {} };
+  save.adCounts.counts[slot] = (save.adCounts.counts[slot] || 0) + 1;
+}
+
+/** Merit for finishing the daily match for the first time each day. */
+export const DAILY_MATCH_REWARD = 60;
+
+/** Today's daily match; an older day in the save counts as not played. */
+export function getDailyRecord(save: SaveData, nowMs: number = Date.now()): DailyRecord {
+  const key = getDailyKey(nowMs);
+  return save.daily.key === key ? save.daily : { key, best: 0, plays: 0 };
+}
+
+/** Exactly POOL_SIZE different towers; anything else falls back to the default line-up. */
+export function sanitizePicks(raw: unknown): TowerId[] {
+  const picks = Array.isArray(raw) ? TOWER_ORDER.filter((id) => raw.includes(id)) : [];
+  return picks.length === POOL_SIZE ? picks : [...DEFAULT_PICKS];
+}
 
 /** Monday of the current week in Beijing time; weekly goals reset when it changes. */
 export function getWeekKey(nowMs: number = Date.now()): string {
@@ -175,7 +221,32 @@ export function createDefaultSave(): SaveData {
     equipCodex: [],
     dailyClaims: {},
     weekly: { key: '', progress: {}, claimed: [] },
+    towerPicks: [...DEFAULT_PICKS],
+    hardestCleared: false,
+    ordeals: [],
+    bestOrdeals: 0,
+    daily: { key: '', best: 0, plays: 0 },
+    adCounts: { key: '', counts: {} },
   };
+}
+
+function parseDaily(raw: unknown): DailyRecord {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<DailyRecord>;
+  return {
+    key: typeof src.key === 'string' ? src.key : '',
+    best: Math.max(0, Math.floor(Number(src.best) || 0)),
+    plays: Math.max(0, Math.floor(Number(src.plays) || 0)),
+  };
+}
+
+function parseAdCounts(raw: unknown): SaveData['adCounts'] {
+  const src = (raw && typeof raw === 'object' ? raw : {}) as Partial<SaveData['adCounts']>;
+  const counts: SaveData['adCounts']['counts'] = {};
+  for (const slot of Object.keys(AD_DAILY_LIMITS) as AdSlot[]) {
+    const n = Number(src.counts?.[slot]);
+    if (n > 0) counts[slot] = Math.floor(n);
+  }
+  return { key: typeof src.key === 'string' ? src.key : '', counts };
 }
 
 export function loadSaveData(): SaveData {
@@ -215,6 +286,14 @@ export function loadSaveData(): SaveData {
       equipCodex: Array.isArray(parsed.equipCodex) ? parsed.equipCodex : [],
       dailyClaims: parsed.dailyClaims && typeof parsed.dailyClaims === 'object' ? parsed.dailyClaims : {},
       weekly: parseWeekly(parsed.weekly),
+      towerPicks: sanitizePicks(parsed.towerPicks),
+      hardestCleared: flag(parsed.hardestCleared, false),
+      ordeals: Array.isArray(parsed.ordeals)
+        ? ORDEALS.map((o) => o.id).filter((id) => parsed.ordeals.includes(id))
+        : [],
+      bestOrdeals: Math.max(0, Math.floor(Number(parsed.bestOrdeals) || 0)),
+      daily: parseDaily(parsed.daily),
+      adCounts: parseAdCounts(parsed.adCounts),
     };
   } catch {
     return def;

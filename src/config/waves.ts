@@ -1,4 +1,13 @@
-import { AffixDef, AffixId, ChallengeBossDef, DifficultyDef, WaveDef } from '../types';
+import {
+  AffixDef,
+  AffixId,
+  ChallengeBossDef,
+  DifficultyDef,
+  DuelModeDef,
+  DuelModeId,
+  OrdealDef,
+  WaveDef,
+} from '../types';
 import { PALETTE } from './palette';
 
 export const AFFIXES: Record<AffixId, AffixDef> = {
@@ -58,8 +67,9 @@ export const DIFFICULTIES: DifficultyDef[] = [
     level: 1,
     name: '难1·初守剑门',
     subtitle: '新手友好 · 前3波纯教学，第5波首见精英',
-    hpMult: 1.72,
+    hpMult: 1.7,
     hpGrowth: 0.28,
+    bossHp: 36,
     atkMult: 1.2,
     speedMult: 1.12,
     gateMult: 1.5,
@@ -71,8 +81,9 @@ export const DIFFICULTIES: DifficultyDef[] = [
     level: 2,
     name: '难2·飞鸢掠峡',
     subtitle: '引入飞行与分裂怪，考验防空与AOE配置',
-    hpMult: 2.9,
+    hpMult: 1.8,
     hpGrowth: 0.48,
+    bossHp: 26,
     atkMult: 1.35,
     speedMult: 1.23,
     gateMult: 2.05,
@@ -84,8 +95,9 @@ export const DIFFICULTIES: DifficultyDef[] = [
     level: 3,
     name: '难3·重甲迷阵',
     subtitle: '引入物免铁卫，需物理与法术混合布阵',
-    hpMult: 2.68,
+    hpMult: 1.76,
     hpGrowth: 0.5,
+    bossHp: 24,
     atkMult: 1.5,
     speedMult: 1.31,
     gateMult: 2.5,
@@ -97,8 +109,9 @@ export const DIFFICULTIES: DifficultyDef[] = [
     level: 4,
     name: '难4·破法魔潮',
     subtitle: '引入魔免魔像，考验多系塔位协同',
-    hpMult: 2.74,
+    hpMult: 1.69,
     hpGrowth: 0.56,
+    bossHp: 22,
     atkMult: 1.65,
     speedMult: 1.39,
     gateMult: 2.95,
@@ -110,8 +123,9 @@ export const DIFFICULTIES: DifficultyDef[] = [
     level: 5,
     name: '难5·九幽决战',
     subtitle: '全词缀解锁 + 随军巫医回血，需毒鼎禁疗与挑战神装',
-    hpMult: 2.55,
+    hpMult: 1.69,
     hpGrowth: 0.58,
+    bossHp: 21,
     atkMult: 1.8,
     speedMult: 1.47,
     gateMult: 3.4,
@@ -135,14 +149,52 @@ export function getFrenzy(wave: number): { level: number; hp: number; atk: numbe
   };
 }
 
+/** A duel that is not decided by then counts as lost. */
+export const DUEL_TIME_LIMIT = 20;
+
+export const DUEL_MODES: Record<DuelModeId, DuelModeDef> = {
+  normal: {
+    id: 'normal',
+    name: '普通',
+    ticketMult: 1,
+    hpMult: 1,
+    hitPct: 0.06,
+    heavyPct: 0.74,
+    skillGap: 2.6,
+    rewardMult: 1,
+    extraRare: 0,
+  },
+  fierce: {
+    id: 'fierce',
+    name: '凶险',
+    ticketMult: 1.2,
+    hpMult: 1.5,
+    hitPct: 0.09,
+    heavyPct: 1.1,
+    skillGap: 1.2,
+    rewardMult: 2,
+    extraRare: 1,
+  },
+};
+
+export const ORDEALS: OrdealDef[] = [
+  { id: 'stout', name: '铁骨', desc: '敌军气血 +20%' },
+  { id: 'swift', name: '疾风', desc: '敌军移速 +12%' },
+  { id: 'fierce', name: '凶煞', desc: '敌军攻击与撞门伤害 +30%' },
+  { id: 'costly', name: '粮草吃紧', desc: '每次召唤后多涨 1 金' },
+  { id: 'hasty', name: '兵临城下', desc: '每波备战只有 4 秒' },
+  { id: 'ruined', name: '残垣', desc: '城门耐久上限 -35' },
+];
+
+/** Extra merit per active ordeal. */
+export const ORDEAL_MERIT = 0.25;
+
 export const CHALLENGE_BOSSES: ChallengeBossDef[] = [
   {
     tier: 1,
     name: '玄甲镇狱兽',
     ticketCost: 22,
-    timeLimit: 20,
     hp: 620,
-    atk: 24,
     rewardGold: 45,
     rewardExp: 95,
     rareDrops: 2,
@@ -152,9 +204,7 @@ export const CHALLENGE_BOSSES: ChallengeBossDef[] = [
     tier: 2,
     name: '赤焰穷奇兽',
     ticketCost: 34,
-    timeLimit: 20,
     hp: 1280,
-    atk: 38,
     rewardGold: 70,
     rewardExp: 150,
     rareDrops: 2,
@@ -164,9 +214,7 @@ export const CHALLENGE_BOSSES: ChallengeBossDef[] = [
     tier: 3,
     name: '惊雷饕餮王',
     ticketCost: 48,
-    timeLimit: 20,
     hp: 2250,
-    atk: 54,
     rewardGold: 105,
     rewardExp: 220,
     rareDrops: 3,
@@ -176,9 +224,7 @@ export const CHALLENGE_BOSSES: ChallengeBossDef[] = [
     tier: 4,
     name: '太古混沌尊',
     ticketCost: 64,
-    timeLimit: 20,
     hp: 3600,
-    atk: 72,
     rewardGold: 150,
     rewardExp: 310,
     rareDrops: 3,
@@ -422,7 +468,7 @@ export function buildWaveDef(waveNum: number, difficultyLevel: number): WaveDef 
           archetype: 'boss',
           count: 1,
           affixes: ['shield'],
-          hpMult: 38.0,
+          hpMult: diff.bossHp,
           speedMult: 0.66,
         },
       ],

@@ -13,7 +13,7 @@ export const GUIDE_STEPS: GuideStep[] = ['summon', 'merge', 'lane', 'ult'];
 
 export function startGuide(state: RuntimeState): void {
   state.guide =
-    state.save.guideDone || state.endlessMode
+    state.save.guideDone || state.endlessMode || state.daily
       ? null
       : {
           done: { summon: false, merge: false, lane: false, ult: false },

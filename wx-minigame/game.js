@@ -85,8 +85,10 @@ try {
       ad.onClose(__activeAdClose);
       ad.onError(__activeAdError);
       ad.show().catch(function () {
-        ad.load().then(function () { return ad.show(); }).catch(__activeAdError);
-      });
+        // Once the reward was handed out, a video that loads late must not start any more
+        if (settled) return undefined;
+        return ad.load().then(function () { return settled ? undefined : ad.show(); });
+      }).catch(__activeAdError);
     });
   };
   root.GAME = win.GAME;

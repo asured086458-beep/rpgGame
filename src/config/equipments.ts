@@ -43,6 +43,24 @@ export const EQUIP_ORDER: EquipId[] = [
   'fengyu_boots',
 ];
 
+/**
+ * Only one talisman of each pair can be forged per match. A set needs the middle pair, so going
+ * for one set rules out the other.
+ */
+export const EQUIP_PAIRS: Array<[EquipId, EquipId]> = [
+  ['xuantie_armor', 'chitong_crossbow'],
+  ['lieshi_shield', 'longlin_blade'],
+  ['jinglei_seal', 'fengyu_boots'],
+];
+
+export function getRivalEquip(id: EquipId): EquipId {
+  const pair = EQUIP_PAIRS.find((p) => p.includes(id))!;
+  return pair[0] === id ? pair[1] : pair[0];
+}
+
+/** Gold paid for a material once all three talismans are forged. */
+export const MATERIAL_GOLD = { common: 8, rare: 16 };
+
 export const EQUIPMENTS: Record<EquipId, EquipDef> = {
   xuantie_armor: {
     id: 'xuantie_armor',

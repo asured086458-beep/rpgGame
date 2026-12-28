@@ -4,9 +4,9 @@ const FONT_STACK = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system
 export const MIN_FONT_SIZE = 11.5;
 
 // Punctuation that must not start a line
-const NO_LINE_START = /^[，。、；：！？）】》%,.;:!?)\]]/;
+const NO_LINE_START = /^[，。、；：！？）】》」』%,.;:!?)\]]/;
 // Opening brackets must not end one
-const NO_LINE_END = /[（【《([]$/;
+const NO_LINE_END = /[（【《「『([]$/;
 const WRAP_CACHE_LIMIT = 400;
 const wrapCache = new Map<string, string[]>();
 
@@ -60,7 +60,8 @@ export function wrapText(text: string, maxW: number, measure: (s: string) => num
       continue;
     }
     // Take the previous token along so that closing punctuation never starts a line
-    const carried = NO_LINE_START.test(token) && line.length > 1 ? [line.pop() as string] : [];
+    const carried: string[] = [];
+    while (NO_LINE_START.test(carried[0] || token) && line.length > 1) carried.unshift(line.pop() as string);
     if (line.length > 1 && NO_LINE_END.test(line[line.length - 1])) carried.unshift(line.pop() as string);
     lines.push(line.join('').trimEnd());
     line = token === ' ' ? carried : [...carried, token];
@@ -77,17 +78,14 @@ export interface TextBlockOptions {
   anchor?: 'top' | 'middle';
 }
 
-/** Draws wrapped text using the current fill style and alignment; returns the number of lines. */
-export function drawTextBlock(
+/** Sets the font and returns the lines drawTextBlock would draw, e.g. to size a card beforehand. */
+export function layoutTextBlock(
   g: CanvasRenderingContext2D,
   text: string,
-  x: number,
-  y: number,
   maxW: number,
   opts: TextBlockOptions = {},
-): number {
+): string[] {
   const size = Math.max(opts.size || MIN_FONT_SIZE, MIN_FONT_SIZE);
-  const lineHeight = opts.lineHeight || Math.round(size * 1.3);
   setFont(g, size, opts.weight || 'normal');
 
   // Text is redrawn every frame, so the measured line breaks are cached
@@ -104,7 +102,20 @@ export function drawTextBlock(
     if (wrapCache.size >= WRAP_CACHE_LIMIT) wrapCache.clear();
     wrapCache.set(key, lines);
   }
+  return lines;
+}
 
+/** Draws wrapped text using the current fill style and alignment; returns the number of lines. */
+export function drawTextBlock(
+  g: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxW: number,
+  opts: TextBlockOptions = {},
+): number {
+  const lines = layoutTextBlock(g, text, maxW, opts);
+  const lineHeight = opts.lineHeight || Math.round(Math.max(opts.size || MIN_FONT_SIZE, MIN_FONT_SIZE) * 1.3);
   const firstY = opts.anchor === 'middle' ? y - ((lines.length - 1) * lineHeight) / 2 : y;
   lines.forEach((ln, i) => g.fillText(ln, x, firstY + i * lineHeight));
   return lines.length;

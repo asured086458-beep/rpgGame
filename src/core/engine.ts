@@ -1,19 +1,51 @@
 import { haptics } from '../audio/haptics';
 import { sfx } from '../audio/sfx';
-import { EQUIP_ORDER, EQUIP_SETS, EQUIPMENTS, MATERIAL_ORDER, MATERIALS } from '../config/equipments';
+import {
+  EQUIP_ORDER,
+  EQUIP_PAIRS,
+  EQUIP_SETS,
+  EQUIPMENTS,
+  getRivalEquip,
+  MATERIAL_GOLD,
+  MATERIAL_ORDER,
+  MATERIALS,
+} from '../config/equipments';
 import { HEROES, SKILL_CARDS } from '../config/heroes';
 import { PALETTE } from '../config/palette';
-import { addWeeklyProgress, loadSaveData, persistSaveData, PETS, TALENTS } from '../config/progression';
-import { getTowerStarMultiplier, TOWER_ORDER, TOWERS } from '../config/towers';
-import { AFFIXES, buildWaveDef, CHALLENGE_BOSSES, DIFFICULTIES, getFrenzy } from '../config/waves';
 import {
+  addWeeklyProgress,
+  countAd,
+  DAILY_MATCH_REWARD,
+  DEFAULT_PICKS,
+  getAdsLeft,
+  loadSaveData,
+  persistSaveData,
+  PETS,
+  sanitizePicks,
+} from '../config/progression';
+import { getTowerStarMultiplier, TOWERS } from '../config/towers';
+import {
+  AFFIXES,
+  buildWaveDef,
+  CHALLENGE_BOSSES,
+  DIFFICULTIES,
+  DUEL_MODES,
+  DUEL_TIME_LIMIT,
+  getFrenzy,
+  ORDEAL_MERIT,
+} from '../config/waves';
+import {
+  AdSlot,
   AffixId,
+  ChallengeBossDef,
   DamageType,
   DifficultyDef,
+  DuelModeId,
   EquipId,
   GameRules,
   HeroId,
   MaterialId,
+  OrdealId,
   PetId,
   PromotionDef,
   PromotionId,
@@ -31,9 +63,11 @@ import {
   updateFeedback,
 } from './feedback';
 import { getGuidedTower, noteGuideAction, startGuide, updateGuide } from './guide';
-import { LayoutMetrics } from './layout';
+import { getDuelBossPos, LayoutMetrics } from './layout';
+import { DAILY_DIFFICULTY, getDailyScore, getDefeatAdvice } from './match';
 import { createSeed, random, randomItem, shuffled } from './rng';
 import {
+  ChallengeState,
   DamageSource,
   EnemyUnit,
   GroundHazard,
@@ -94,30 +128,50 @@ export function expRequiredForLevel(level: number): number {
 /** An ad that covered the screen longer than this ends in the pause menu instead of live combat. */
 const AD_RESUME_PAUSE_MS = 1000;
 
+function getHost(): Record<string, unknown> {
+  const winAny = typeof window !== 'undefined' ? (window as unknown as Record<string, unknown>) : {};
+  return (winAny.GAME as Record<string, unknown> | undefined) || {};
+}
+
+/** True once an ad unit is configured; until then the same buttons pay out for free. */
+export function hasRealAds(): boolean {
+  const ids = getHost().adUnitIds;
+  return !!ids && typeof ids === 'object' && Object.values(ids).some((id) => String(id || '').trim() !== '');
+}
+
 /**
  * Shows a rewarded ad and freezes the simulation until the host reports that it closed.
  * Hosts that return no promise (e.g. the studio preview) grant the reward synchronously.
+ * Every slot has a daily limit, which also holds while the rewards are free.
  */
-export function watchRewardAd(state: RuntimeState, slot: string, onReward: () => void): void {
+export function watchRewardAd(state: RuntimeState, slot: AdSlot, onReward: () => void): void {
   if (state.adStartedAt !== null) return;
-  const winAny = typeof window !== 'undefined' ? (window as unknown as Record<string, unknown>) : {};
-  const gameObj = (winAny.GAME as Record<string, unknown> | undefined) || {};
-  const fn = gameObj.watchRewardedAd as ((s: string, cb: () => void) => unknown) | undefined;
+  if (getAdsLeft(state.save, slot) <= 0) {
+    showToast(state, '这项奖励今天的次数已用完，明天零点恢复');
+    return;
+  }
+  const reward = () => {
+    countAd(state.save, slot);
+    persistSaveData(state.save);
+    onReward();
+  };
+  const fn = getHost().watchRewardedAd as ((s: string, cb: () => void) => unknown) | undefined;
   if (typeof fn !== 'function') {
     showToast(state, '首发限免：奖励已直接发放！');
-    onReward();
+    reward();
     return;
   }
 
   const startedAt = Date.now();
   state.adStartedAt = startedAt;
-  const finish = () => {
+  const finish = (completed?: unknown) => {
     // Ignore a late close event of an ad that was already dismissed
     if (state.adStartedAt === startedAt) endRewardAd(state);
+    if (completed === false) showToast(state, '看完视频才能领取奖励');
   };
   try {
-    const pending = fn(slot, () => onReward()) as PromiseLike<unknown> | undefined;
-    if (pending && typeof pending.then === 'function') pending.then(finish, finish);
+    const pending = fn(slot, reward) as PromiseLike<unknown> | undefined;
+    if (pending && typeof pending.then === 'function') pending.then(finish, () => finish());
     else finish();
   } catch {
     finish();
@@ -554,7 +608,10 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     titleModal: 'none',
     battleModal: 'none',
     codexTab: 'equip',
+    codexTower: 'arrow',
     affixTab: 'affix',
+    arenaTab: 'daily',
+    pickPanel: 'none',
     selectedTowerSlot: null,
     modalGuard: 0,
     restartGuard: 0,
@@ -578,7 +635,17 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     gold: rules.startGold,
     summonCount: 0,
     freeSummonCooldownWaves: 0,
+    freeSummonsUsed: 0,
+    towerPool: [...save.towerPicks],
+    nextTower: null,
+    orderCount: 0,
+    drumTimer: 0,
+    drumCd: 0,
+    ordeals: [],
+    daily: null,
+    refineLevels: createRefineLevels(),
     refineLevel: 0,
+    gateLosses: {},
     laneShortage: 0,
     gateHp: rules.gateMaxHp,
     gateMaxHp: rules.gateMaxHp,
@@ -611,20 +678,7 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     rerollAdUsedThisModal: false,
     materials: { xuantie: 0, chitong: 0, longlin: 0, fengyu: 0 },
     craftedEquips: [],
-    challenge: {
-      unlocked: false,
-      active: false,
-      tierIndex: 0,
-      bossHp: 600,
-      bossMaxHp: 600,
-      bossAtkCooldown: 1.0,
-      timer: 0,
-      cooldownWaves: 0,
-      bossHurtFlash: 0,
-      frontlineDanger: false,
-      dangerAlerted: false,
-      lastResultNote: '第3波开启试炼秘境',
-    },
+    challenge: createChallengeState(),
     drag: null,
 
     kills: 0,
@@ -636,8 +690,45 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
   };
 }
 
+function createRefineLevels(): Record<TowerId, number> {
+  return { arrow: 0, cannon: 0, ice: 0, thunder: 0, poison: 0, barracks: 0 };
+}
+
+function createChallengeState(): ChallengeState {
+  const { hp } = CHALLENGE_BOSSES[0];
+  return {
+    unlocked: false,
+    active: false,
+    mode: 'normal',
+    tierIndex: 0,
+    bossHp: hp,
+    bossMaxHp: hp,
+    bossAtkCooldown: 1.1,
+    timer: 0,
+    charge: 0,
+    skillCd: 0,
+    dodgeTimer: 0,
+    dodgeCd: 0,
+    exposed: 0,
+    cooldownWaves: 0,
+    bossHurtFlash: 0,
+    frontlineDanger: false,
+    dangerAlerted: false,
+    lastResultNote: '第3波开启试炼秘境',
+  };
+}
+
+/** Permanent upgrades do not count in the daily match, which is the same for every player. */
 export function getTalentLevel(state: RuntimeState, talentId: string): number {
-  return state.save.talents[talentId] || 0;
+  return state.daily ? 0 : state.save.talents[talentId] || 0;
+}
+
+export function getPetLevel(state: RuntimeState, id: PetId = state.petId): number {
+  return state.daily ? 1 : state.save.petLevels[id] || 1;
+}
+
+export function hasOrdeal(state: RuntimeState, id: OrdealId): boolean {
+  return state.ordeals.includes(id);
 }
 
 export function getCardStack(state: RuntimeState, cardId: string): number {
@@ -671,7 +762,7 @@ let codexCacheBonus = EMPTY_CODEX_BONUS;
 export function getCodexBonus(state: RuntimeState) {
   const c = state.save.equipCodex;
   const len = c.length;
-  if (len === 0) return EMPTY_CODEX_BONUS;
+  if (len === 0 || state.daily) return EMPTY_CODEX_BONUS;
   const last = c[len - 1];
   if (c === codexCacheArr && len === codexCacheLen && last === codexCacheLast) {
     return codexCacheBonus;
@@ -691,7 +782,67 @@ export function getCodexBonus(state: RuntimeState) {
 }
 
 export function getCurrentSummonCost(state: RuntimeState): number {
-  return state.rules.summonCost + state.summonCount * state.rules.summonCostStep;
+  const step = state.rules.summonCostStep + (hasOrdeal(state, 'costly') ? 1 : 0);
+  return state.rules.summonCost + state.summonCount * step;
+}
+
+/** Free summons per match; they are part of the balance, so everybody gets the same few. */
+export const MAX_FREE_SUMMONS = 3;
+
+/** Fee for choosing the type of the next summon. */
+export function getOrderCost(state: RuntimeState): number {
+  return 8 + state.orderCount * 4;
+}
+
+/** Orders the type of the next summon. The fee is due now; changing an open order is free. */
+export function orderTower(state: RuntimeState, id: TowerId): boolean {
+  if (!state.towerPool.includes(id)) return false;
+  if (state.nextTower === id) return true;
+  if (state.nextTower === null) {
+    const cost = getOrderCost(state);
+    if (state.gold < cost) {
+      showToast(state, `军饷不足（需 ${cost} 金）`);
+      return false;
+    }
+    state.gold -= cost;
+    state.orderCount += 1;
+  }
+  state.nextTower = id;
+  showToast(state, `已指定：下一座召唤【${TOWERS[id].name}】`);
+  sfx.play('tap');
+  return true;
+}
+
+export const DRUM_BONUS = 0.35;
+export const DRUM_SECONDS = 8;
+const DRUM_COOLDOWN = 14;
+
+export function getDrumCost(state: RuntimeState): number {
+  return 6 + Math.floor(state.wave / 2);
+}
+
+/** Beats the war drums: all towers shoot faster for a few seconds. */
+export function beatDrums(state: RuntimeState, L: LayoutMetrics): boolean {
+  if (state.subPhase !== 'combat') {
+    showToast(state, '开战后才能擂鼓');
+    return false;
+  }
+  if (state.drumCd > 0) return false;
+  const cost = getDrumCost(state);
+  if (state.gold < cost) {
+    showToast(state, `军饷不足（需 ${cost} 金）`);
+    return false;
+  }
+  state.gold -= cost;
+  state.drumTimer = DRUM_SECONDS;
+  state.drumCd = DRUM_COOLDOWN;
+  for (const slot of L.towerSlots) {
+    if (state.towers[slot.index]) addParticles(state, slot.cx, slot.cy, PALETTE.coral, 5, 80);
+  }
+  showToast(state, `擂鼓强攻：全塔攻速 +${Math.round(DRUM_BONUS * 100)}%，持续 ${DRUM_SECONDS} 秒`);
+  sfx.play('drum');
+  haptics.pulse('light');
+  return true;
 }
 
 export function getSellRefundRatio(state: RuntimeState): number {
@@ -780,7 +931,7 @@ export function getHeroBlockCap(state: RuntimeState): number {
 export function getHeroAttackInterval(state: RuntimeState): number {
   const hero = state.hero;
   const def = HEROES[hero.id];
-  const petLv = state.save.petLevels[state.petId] || 1;
+  const petLv = getPetLevel(state);
   let spdBonus =
     getCardStack(state, 'tm_spd') * 0.11 +
     getCardStack(state, 'rg_1') * 0.26 +
@@ -804,14 +955,18 @@ export function startNewMatch(
   emitPhase?: () => void,
   seed = createSeed(),
 ): void {
-  state.rng = seed >>> 0;
+  const { daily } = state;
+  state.rng = (daily ? daily.seed : seed) >>> 0;
   state.stepDebt = 0;
-  const heroId = state.trialHeroId || state.save.selectedHero || 'shield';
+  const heroId = daily ? daily.heroId : state.trialHeroId || state.save.selectedHero || 'shield';
   const codex = getCodexBonus(state);
+  state.ordeals = daily ? [...daily.ordeals] : getActiveOrdeals(state);
+  state.towerPool = daily ? [...daily.pool] : sanitizePicks(state.save.towerPicks);
 
   state.phase = 'playing';
   state.titleModal = 'none';
   state.battleModal = 'none';
+  state.pickPanel = 'none';
   state.affixTab = 'affix';
   state.selectedTowerSlot = null;
   state.modalGuard = 0;
@@ -827,15 +982,26 @@ export function startNewMatch(
   state.gold = state.rules.startGold + getTalentLevel(state, 't_gold') * 8;
   state.summonCount = 0;
   state.freeSummonCooldownWaves = 0;
+  state.freeSummonsUsed = 0;
+  state.nextTower = null;
+  state.orderCount = 0;
+  state.drumTimer = 0;
+  state.drumCd = 0;
+  state.refineLevels = createRefineLevels();
   state.refineLevel = 0;
+  state.gateLosses = {};
   state.laneShortage = getLaneShortage(L);
-  state.gateMaxHp = state.rules.gateMaxHp + getTalentLevel(state, 't_gate') * 12 + codex.gateFlat;
+  state.gateMaxHp =
+    state.rules.gateMaxHp +
+    getTalentLevel(state, 't_gate') * 12 +
+    codex.gateFlat -
+    (hasOrdeal(state, 'ruined') ? 35 : 0);
   state.gateHp = state.gateMaxHp;
   state.reviveUsed = false;
   state.rerollCount = 0;
 
   state.hero = createInitialHero(heroId, L);
-  state.petId = state.save.selectedPet || 'qilin';
+  state.petId = daily ? daily.petId : state.save.selectedPet || 'qilin';
   state.towers = new Array(12).fill(null);
   state.soldiers = [];
   state.enemies = [];
@@ -869,21 +1035,7 @@ export function startNewMatch(
     state.materials[randomItem(state, RARE_MATERIALS)] += 1;
   }
 
-  const boss0 = CHALLENGE_BOSSES[0];
-  state.challenge = {
-    unlocked: false,
-    active: false,
-    tierIndex: 0,
-    bossHp: boss0.hp,
-    bossMaxHp: boss0.hp,
-    bossAtkCooldown: 1.1,
-    timer: 0,
-    cooldownWaves: 0,
-    bossHurtFlash: 0,
-    frontlineDanger: false,
-    dangerAlerted: false,
-    lastResultNote: '第3波开启试炼秘境',
-  };
+  state.challenge = createChallengeState();
   state.drag = null;
   state.kills = 0;
   state.challengesWon = 0;
@@ -892,17 +1044,29 @@ export function startNewMatch(
 
   recalcHeroStats(state, 1);
   startGuide(state);
+  // The tutorial hands out arrow towers and cannons
+  if (state.guide) state.towerPool = [...DEFAULT_PICKS];
   state.toastTimer = 0;
   // The tutorial has its own instructions
   if (!state.guide) {
     showToast(
       state,
-      state.endlessMode
-        ? '无尽冲榜开启：坚守更多波次！'
-        : `守卫蜀道 · 难${state.save.selectedDiff}：召唤合成防御塔，拖动英雄换道堵漏！`,
+      daily
+        ? '今日阵局：阵容、天赋与敌军人人相同，比谁守得好！'
+        : state.endlessMode
+          ? '无尽冲榜开启：坚守更多波次！'
+          : `守卫蜀道 · 难${state.save.selectedDiff}：召唤合成防御塔，拖动英雄换道堵漏！`,
     );
   }
   if (emitPhase) emitPhase();
+}
+
+/** Ordeals only work on the hardest difficulty and only after it was beaten once. */
+export function getActiveOrdeals(state: RuntimeState): OrdealId[] {
+  const { save } = state;
+  return save.hardestCleared && save.selectedDiff === DIFFICULTIES.length && !state.endlessMode
+    ? [...save.ordeals]
+    : [];
 }
 
 export function summonRandomTower(state: RuntimeState, L: LayoutMetrics, free = false): boolean {
@@ -919,7 +1083,10 @@ export function summonRandomTower(state: RuntimeState, L: LayoutMetrics, free = 
     showToast(state, `军饷不足（需 ${cost} 金）`);
     return false;
   }
-  if (!free) {
+  if (free) {
+    state.freeSummonCooldownWaves = 2;
+    state.freeSummonsUsed += 1;
+  } else {
     state.gold -= cost;
     state.summonCount += 1;
   }
@@ -928,7 +1095,10 @@ export function summonRandomTower(state: RuntimeState, L: LayoutMetrics, free = 
   const middle = emptyIndices.filter((i) => i % 4 === 1 || i % 4 === 2);
   const slotIndex = randomItem(state, middle.length > 0 ? middle : emptyIndices);
   const guidedTower = getGuidedTower(state);
-  const towerId = guidedTower || randomItem(state, TOWER_ORDER);
+  // Drawn even when it is not used, so an order does not shift the random numbers that follow
+  const drawn = randomItem(state, state.towerPool);
+  const towerId = guidedTower || state.nextTower || drawn;
+  if (!guidedTower) state.nextTower = null;
   const luckyChance = getTalentLevel(state, 't_lucky') * 0.05;
   const star = !guidedTower && random(state) < luckyChance ? 2 : 1;
 
@@ -962,8 +1132,8 @@ export function summonRandomTower(state: RuntimeState, L: LayoutMetrics, free = 
   return true;
 }
 
-/** Damage bonus of all towers and soldiers per refinement. */
-export const REFINE_BONUS = 0.06;
+/** Damage bonus per refinement for the chosen tower type. */
+export const REFINE_BONUS = 0.18;
 
 /** Earlier gold is better spent on towers, so the offer would only mislead new players. */
 const REFINE_FROM_WAVE = 6;
@@ -977,8 +1147,18 @@ export function getRefineCost(state: RuntimeState): number {
   return 60 + state.refineLevel * 30;
 }
 
-export function refineTowers(state: RuntimeState, L: LayoutMetrics): boolean {
+/** Types that stand on the field; only those are worth refining. */
+export function getRefinableTowers(state: RuntimeState): TowerId[] {
+  return state.towerPool.filter((id) => state.towers.some((t) => t && t.id === id));
+}
+
+export function getRefineMult(state: RuntimeState, id: TowerId): number {
+  return 1 + state.refineLevels[id] * REFINE_BONUS;
+}
+
+export function refineTowers(state: RuntimeState, id: TowerId, L: LayoutMetrics): boolean {
   if (!canRefine(state) || state.refineGuard > 0) return false;
+  if (!state.towers.some((t) => t && t.id === id)) return false;
   const cost = getRefineCost(state);
   if (state.gold < cost) {
     showToast(state, `军饷不足（需 ${cost} 金）`);
@@ -986,8 +1166,12 @@ export function refineTowers(state: RuntimeState, L: LayoutMetrics): boolean {
   }
   state.gold -= cost;
   state.refineLevel += 1;
-  for (const slot of L.towerSlots) addParticles(state, slot.cx, slot.cy, PALETTE.gold, 4, 80);
-  showToast(state, `全军精锻 ${state.refineLevel} 级：塔与卫兵伤害 +${Math.round(state.refineLevel * REFINE_BONUS * 100)}%`);
+  state.refineLevels[id] += 1;
+  const level = state.refineLevels[id];
+  for (const slot of L.towerSlots) {
+    if (state.towers[slot.index]?.id === id) addParticles(state, slot.cx, slot.cy, PALETTE.gold, 8, 80);
+  }
+  showToast(state, `【${TOWERS[id].name}】精锻 ${level} 级：伤害 +${Math.round(level * REFINE_BONUS * 100)}%`);
   sfx.play('craft');
   haptics.pulse('light');
   return true;
@@ -1141,7 +1325,7 @@ export function getTowerLiveStats(
   const globalDmgMult =
     (1 + getCardStack(state, 'cm_1') * 0.2) *
     (1 + getCardStack(state, 'tm_atk') * 0.12) *
-    (1 + state.refineLevel * REFINE_BONUS) *
+    getRefineMult(state, t.id) *
     (1 + heroBuff.dmgBonus);
   const flankBonus = t.id !== 'barracks' && slot.coveredLanes.length === 1 ? 1.12 : 1.0;
   const eliteMult = t.id === 'barracks' && t.star >= 3 ? 1.45 : 1.0;
@@ -1154,6 +1338,7 @@ export function getTowerLiveStats(
     getCardStack(state, 'cm_2') * 0.16 +
     getCardStack(state, 'tm_spd') * 0.11 +
     (hasEquip(state, 'chitong_crossbow') ? 0.18 : 0) +
+    (state.drumTimer > 0 ? DRUM_BONUS : 0) +
     heroBuff.spdBonus;
   if ((t.id === 'ice' || t.id === 'thunder' || t.id === 'poison') && getCardStack(state, 'mg_8') > 0) {
     spdMult += getCardStack(state, 'mg_8') * 0.2;
@@ -1161,8 +1346,7 @@ export function getTowerLiveStats(
   const qilinBuff =
     state.petId === 'qilin' && isHeroOnField(state) && slot.coveredLanes.includes(state.hero.lane);
   if (qilinBuff) {
-    const lv = state.save.petLevels.qilin || 1;
-    spdMult += 0.12 + (lv - 1) * 0.035;
+    spdMult += 0.12 + (getPetLevel(state) - 1) * 0.035;
   }
   const baseInterval = t.id === 'barracks' && t.star >= 5 ? def.atkInterval * 0.65 : def.atkInterval;
   return {
@@ -1224,7 +1408,7 @@ export function getHeroBuildSummary(state: RuntimeState): HeroBuildSummary {
     refineLevel: state.refineLevel,
     petName: pet.name,
     petAuraName: pet.auraName,
-    petLevel: state.save.petLevels[state.petId] || 1,
+    petLevel: getPetLevel(state),
     sets,
     cards,
   };
@@ -1279,7 +1463,7 @@ export function switchHeroLane(state: RuntimeState, targetLane: number, L: Layou
 
 export function getCraftableEquips(state: RuntimeState): EquipId[] {
   return EQUIP_ORDER.filter((eqId) => {
-    if (hasEquip(state, eqId)) return false;
+    if (hasEquip(state, eqId) || hasEquip(state, getRivalEquip(eqId))) return false;
     const recipe = EQUIPMENTS[eqId].recipe;
     return (Object.keys(recipe) as MaterialId[]).every(
       (mat) => state.materials[mat] >= (recipe[mat] || 0),
@@ -1289,6 +1473,11 @@ export function getCraftableEquips(state: RuntimeState): EquipId[] {
 
 export function craftEquipment(state: RuntimeState, equipId: EquipId, L: LayoutMetrics): boolean {
   if (hasEquip(state, equipId)) return false;
+  const rival = getRivalEquip(equipId);
+  if (hasEquip(state, rival)) {
+    showToast(state, `已锻造【${EQUIPMENTS[rival].name}】，两件只能选一`);
+    return false;
+  }
   const def = EQUIPMENTS[equipId];
   for (const mat of Object.keys(def.recipe) as MaterialId[]) {
     if (state.materials[mat] < (def.recipe[mat] || 0)) {
@@ -1320,10 +1509,158 @@ export function craftEquipment(state: RuntimeState, equipId: EquipId, L: LayoutM
     state,
     `合成【${def.name}】${setMsg}${newCodex ? '（新图鉴永久加成已点亮）' : ''}`,
   );
+  if (isForgeFinished(state)) {
+    let gold = 0;
+    for (const mat of MATERIAL_ORDER) {
+      gold += state.materials[mat] * getMaterialGold(mat);
+      state.materials[mat] = 0;
+    }
+    state.gold += gold;
+  }
   return true;
 }
 
-export function startChallengeDuel(state: RuntimeState): boolean {
+/** All three talismans of the match are forged; from now on materials turn into gold. */
+export function isForgeFinished(state: RuntimeState): boolean {
+  return state.craftedEquips.length >= EQUIP_PAIRS.length;
+}
+
+function getMaterialGold(mat: MaterialId): number {
+  return MATERIALS[mat].rare ? MATERIAL_GOLD.rare : MATERIAL_GOLD.common;
+}
+
+/** Adds a material, or its worth in gold when there is nothing left to forge. */
+function gainMaterial(state: RuntimeState, mat: MaterialId): void {
+  if (isForgeFinished(state)) state.gold += getMaterialGold(mat);
+  else state.materials[mat] += 1;
+}
+
+export function getDuelBoss(state: RuntimeState): ChallengeBossDef {
+  return CHALLENGE_BOSSES[Math.min(CHALLENGE_BOSSES.length - 1, state.challenge.tierIndex)];
+}
+
+export function getDuelTicket(state: RuntimeState, mode: DuelModeId): number {
+  return Math.round(getDuelBoss(state).ticketCost * DUEL_MODES[mode].ticketMult);
+}
+
+/** Damage per second of the hero's ordinary attacks in a duel, without ultimates. */
+function estimateDuelDps(state: RuntimeState): number {
+  const { hero } = state;
+  const crit = getHeroCritProfile(state);
+  const critMult = 1 + Math.min(1, crit.rate) * (crit.mult - 1);
+  let perHit: number;
+  if (hero.id === 'ranger') {
+    const shots = (hero.promotion === 'zhuifeng' ? 3 : 2) + getCardStack(state, 'rg_3');
+    perHit = shots * 0.62 * 1.2;
+  } else if (hero.id === 'shield') {
+    perHit = (1 + getCardStack(state, 'sh_3') * 0.25) * (hero.promotion === 'liedi' ? 1.19 : 1);
+  } else {
+    perHit =
+      (1 + getCardStack(state, 'mg_1') * 0.22) *
+      (hasEquip(state, 'jinglei_seal') ? 1.28 : 1) *
+      (getCardStack(state, 'mg_9') > 0 ? 1.25 : 1) *
+      (hero.promotion === 'leifa' ? 1.8 : hero.promotion === 'bingpo' ? 1.22 : 1) *
+      // The storm of the ultimate strikes the duel boss many times over
+      1.9;
+  }
+  return (hero.atk * perHit * critMult * getDuelDamageMult(state)) / getHeroAttackInterval(state);
+}
+
+function getDuelDamageMult(state: RuntimeState): number {
+  return (
+    1 +
+    getTalentLevel(state, 't_trial') * 0.12 +
+    getCardStack(state, 'cm_6') * 0.26 +
+    (hasEquip(state, 'fengyu_boots') ? 0.22 : 0)
+  );
+}
+
+/** Seconds of ordinary attacks a duel should take, before ultimates and counters shorten it. */
+const DUEL_SECONDS = 24;
+/** A single hit takes at most this share of the life of the duel boss. */
+const DUEL_MAX_HIT = 0.16;
+
+/**
+ * Life of the duel boss. It follows the damage of the hero closely, because builds differ by more
+ * than ten times and a fixed life would make duels last one second or time out. A stronger build
+ * still wins faster.
+ */
+function getDuelBossHp(state: RuntimeState, mode: DuelModeId): number {
+  const base = getDuelBoss(state).hp * (0.85 + getMatchDifficulty(state).hpMult * 0.2);
+  const fitted = estimateDuelDps(state) * DUEL_SECONDS;
+  return Math.max(200, Math.round(Math.pow(base, 0.2) * Math.pow(fitted, 0.8) * DUEL_MODES[mode].hpMult));
+}
+
+/**
+ * Life the damage of the duel boss is measured by. Only a small part of what a tough build adds
+ * counts, and the armor a hero is born with does not, so all heroes have to dodge.
+ */
+function getDuelReferenceHp(state: RuntimeState): number {
+  const { hero } = state;
+  const def = HEROES[hero.id];
+  const plain = def.baseHp * (1 + (hero.level - 1) * 0.09);
+  return (Math.pow(plain, 0.2) * Math.pow(hero.maxHp, 0.8) * def.duelRisk) / (1 - def.armor);
+}
+
+/** Seconds the boss visibly winds up before a charged hit. */
+export const DUEL_CHARGE_S = 1.3;
+/** A dodge covers a hit that lands within this time; pressed earlier it is wasted. */
+export const DUEL_DODGE_S = 0.7;
+const DUEL_DODGE_CD = 1.5;
+
+/** Leaves the challenge gate, however the duel ended. */
+function endDuel(state: RuntimeState, cooldownWaves: number, note: string): void {
+  const { challenge, hero } = state;
+  challenge.active = false;
+  challenge.cooldownWaves = cooldownWaves;
+  challenge.charge = 0;
+  challenge.dodgeTimer = 0;
+  challenge.exposed = 0;
+  challenge.frontlineDanger = false;
+  challenge.dangerAlerted = false;
+  challenge.lastResultNote = note;
+  hero.inChallenge = false;
+  hero.duelPoisonStacks = 0;
+  hero.duelPoisonTimer = 0;
+  hero.duelRuneTimer = 0;
+}
+
+function addDuelFloater(state: RuntimeState, L: LayoutMetrics, text: string, color: string): void {
+  const at = getDuelBossPos(L);
+  addFloater(state, at.x, at.y - 24, text, color, 12);
+}
+
+/** The player's dodge: it only helps against a charged hit that lands within a moment. */
+export function dodgeDuel(state: RuntimeState): boolean {
+  const ch = state.challenge;
+  if (!ch.active || ch.dodgeCd > 0) return false;
+  ch.dodgeTimer = DUEL_DODGE_S;
+  ch.dodgeCd = DUEL_DODGE_CD;
+  sfx.play('tap');
+  haptics.pulse('light');
+  return true;
+}
+
+/** An ultimate breaks the charged hit of the duel boss and the ground strike of the final boss. */
+function interruptBosses(state: RuntimeState, L: LayoutMetrics): void {
+  const ch = state.challenge;
+  if (state.hero.inChallenge && ch.active && ch.charge > 0) {
+    ch.charge = 0;
+    ch.skillCd = DUEL_MODES[ch.mode].skillGap;
+    ch.exposed = 2.2;
+    addDuelFloater(state, L, '打断！', PALETTE.goldDark);
+  }
+  for (const e of state.enemies) {
+    if (e.boss && e.boss.cast > 0) {
+      e.boss.cast = 0;
+      e.boss.skillCd = BOSS_STRIKE_GAP;
+      e.stunTimer = Math.max(e.stunTimer, 1.5);
+      addFloater(state, e.x, e.y - 40, '打断裂地！', PALETTE.goldDark, 14);
+    }
+  }
+}
+
+export function startChallengeDuel(state: RuntimeState, mode: DuelModeId = 'normal'): boolean {
   if (state.wave < 3) {
     showToast(state, '第3波起解锁挑战门！');
     return false;
@@ -1337,19 +1674,26 @@ export function startChallengeDuel(state: RuntimeState): boolean {
     showToast(state, '英雄重整中，暂无法进入挑战门');
     return false;
   }
-  const boss = CHALLENGE_BOSSES[Math.min(CHALLENGE_BOSSES.length - 1, state.challenge.tierIndex)];
-  if (state.gold < boss.ticketCost) {
-    showToast(state, `门票不足（需 ${boss.ticketCost} 金）`);
+  const boss = getDuelBoss(state);
+  const ticket = getDuelTicket(state, mode);
+  if (state.gold < ticket) {
+    showToast(state, `门票不足（需 ${ticket} 金）`);
     return false;
   }
 
-  state.gold -= boss.ticketCost;
-  const diff = DIFFICULTIES[Math.max(0, Math.min(4, state.save.selectedDiff - 1))];
+  state.gold -= ticket;
+  state.pickPanel = 'none';
   state.challenge.active = true;
-  state.challenge.bossMaxHp = Math.round(boss.hp * (0.85 + diff.hpMult * 0.2));
+  state.challenge.mode = mode;
+  state.challenge.bossMaxHp = getDuelBossHp(state, mode);
   state.challenge.bossHp = state.challenge.bossMaxHp;
   state.challenge.bossAtkCooldown = 1.1;
-  state.challenge.timer = boss.timeLimit;
+  state.challenge.timer = DUEL_TIME_LIMIT;
+  state.challenge.charge = 0;
+  state.challenge.skillCd = 1.6;
+  state.challenge.dodgeTimer = 0;
+  state.challenge.dodgeCd = 0;
+  state.challenge.exposed = 0;
   state.challenge.bossHurtFlash = 0;
   state.challenge.frontlineDanger = false;
   state.challenge.dangerAlerted = false;
@@ -1364,28 +1708,25 @@ export function startChallengeDuel(state: RuntimeState): boolean {
     e.blockedByHero = false;
   }
   sfx.play('drum');
-  showToast(state, `进入挑战门单挑【${boss.name}】！正面三路靠防御塔暂守！`);
+  showToast(state, `单挑【${boss.name}】：它蓄力时看准时机点「闪避」！`);
   return true;
 }
 
 export function retreatFromChallenge(state: RuntimeState): void {
   if (!state.challenge.active) return;
-  state.challenge.active = false;
-  state.challenge.cooldownWaves = 1;
-  state.challenge.frontlineDanger = false;
-  state.challenge.dangerAlerted = false;
-  state.challenge.lastResultNote = '已撤回守城（门票不退）';
-  state.hero.inChallenge = false;
-  state.hero.duelPoisonStacks = 0;
-  state.hero.duelPoisonTimer = 0;
-  state.hero.duelRuneTimer = 0;
+  endDuel(state, 1, '已撤回守城（门票不退）');
   sfx.play('tap');
   showToast(state, '英雄已撤回正面城门驻守！');
 }
 
+/** Difficulty the player chose, or the fixed one of the daily match. */
+export function getMatchLevel(state: RuntimeState): number {
+  return state.daily ? DAILY_DIFFICULTY : state.save.selectedDiff;
+}
+
 /** Difficulty of the running match; endless never uses the easiest one. */
 export function getMatchDifficulty(state: RuntimeState): DifficultyDef {
-  const level = state.endlessMode ? Math.max(2, state.save.selectedDiff) : state.save.selectedDiff;
+  const level = state.endlessMode ? Math.max(2, getMatchLevel(state)) : getMatchLevel(state);
   return DIFFICULTIES[Math.max(0, Math.min(DIFFICULTIES.length - 1, level - 1))];
 }
 
@@ -1405,7 +1746,15 @@ export function beginWaveCombat(state: RuntimeState, early = false, L?: LayoutMe
   const waveDef = buildWaveDef(state.wave, diff.level);
   const frenzy = getFrenzy(state.wave);
   const hpMult =
-    (1 + (state.wave - 1) * diff.hpGrowth) * diff.hpMult * frenzy.hp * state.rules.enemyHpScale;
+    (1 + (state.wave - 1) * diff.hpGrowth) *
+    diff.hpMult *
+    frenzy.hp *
+    state.rules.enemyHpScale *
+    (hasOrdeal(state, 'stout') ? 1.2 : 1);
+  const atkMult =
+    (1 + (state.wave - 1) * 0.08) * diff.atkMult * frenzy.atk * (hasOrdeal(state, 'fierce') ? 1.3 : 1);
+  const speedMult =
+    diff.speedMult * frenzy.speed * state.rules.enemySpeedScale * (hasOrdeal(state, 'swift') ? 1.12 : 1);
   if (frenzy.level === 1) showToast(state, '敌军狂暴！此后每一波都会更强更快');
 
   const queue: SpawnQueueItem[] = [];
@@ -1421,8 +1770,8 @@ export function beginWaveCombat(state: RuntimeState, early = false, L?: LayoutMe
         skin: g.skin,
         affixes: [...g.affixes],
         hpMult: g.hpMult * hpMult,
-        atkMult: (1 + (state.wave - 1) * 0.08) * diff.atkMult * frenzy.atk,
-        speedMult: g.speedMult * diff.speedMult * frenzy.speed * state.rules.enemySpeedScale,
+        atkMult,
+        speedMult: g.speedMult * speedMult,
       });
       delayCursor += g.archetype === 'boss' ? 1.4 : g.archetype === 'elite' ? 1.15 : 0.72;
     }
@@ -1534,6 +1883,7 @@ export function triggerHeroUltimate(state: RuntimeState, L: LayoutMetrics): bool
   sfx.play('ult');
   haptics.pulse('medium');
   noteGuideAction(state, 'ult');
+  interruptBosses(state, L);
 
   const ultDmg = getUltDamage(state);
 
@@ -1597,7 +1947,7 @@ export function triggerHeroUltimate(state: RuntimeState, L: LayoutMetrics): bool
           const burst = Math.round(hero.atk * 1.85 + hero.duelPoisonStacks * hero.duelPoisonDps * 0.45);
           hero.duelPoisonStacks = 2;
           damageChallengeBoss(state, burst, L, true);
-          addFloater(state, L.challengeBox.x + L.challengeBox.w - 48, L.challengeBox.y + 20, '毒爆！', PALETTE.poisonMoss, 12);
+          addDuelFloater(state, L, '毒爆！', PALETTE.poisonMoss);
         }
       }
     }
@@ -1648,7 +1998,7 @@ export function triggerHeroUltimate(state: RuntimeState, L: LayoutMetrics): bool
     }
     if (hero.inChallenge && state.challenge.active) {
       damageChallengeBoss(state, Math.round(ultDmg * 1.4), L, true);
-      addFloater(state, L.challengeBox.x + L.challengeBox.w - 48, L.challengeBox.y + 20, '冰魄碎冰！', PALETTE.frostJade, 12);
+      addDuelFloater(state, L, '冰魄碎冰！', PALETTE.frostJade);
     }
   }
   return true;
@@ -1688,8 +2038,8 @@ export function chooseSkillCard(state: RuntimeState, cardId: string): boolean {
   } else if (cardId === 'cm_4') {
     const common = randomItem(state, COMMON_MATERIALS);
     const rare = randomItem(state, RARE_MATERIALS);
-    state.materials[common] += 1;
-    state.materials[rare] += 1;
+    gainMaterial(state, common);
+    gainMaterial(state, rare);
     showToast(state, `获得锻造材料：${MATERIALS[common].name}×1、${MATERIALS[rare].name}×1`);
   } else if (cardId === 'cm_5') {
     state.gateMaxHp += 25;
@@ -1748,7 +2098,7 @@ function spawnEnemyFromItem(state: RuntimeState, item: SpawnQueueItem, L: Layout
     flyer: { hp: 68, atk: 13, speed: 44, gold: 5, exp: 14 },
     shaman: { hp: 96, atk: 14, speed: 30, gold: 6, exp: 15 },
     elite: { hp: 150, atk: 28, speed: 25, gold: 18, exp: 65 },
-    boss: { hp: 220, atk: 44, speed: 21, gold: 60, exp: 160 },
+    boss: { hp: 220, atk: 44, speed: 15, gold: 60, exp: 160 },
     mini: { hp: 38, atk: 8, speed: 52, gold: 2, exp: 5 },
   };
   const b = baseByArch[item.archetype];
@@ -1807,7 +2157,171 @@ function spawnEnemyFromItem(state: RuntimeState, item: SpawnQueueItem, L: Layout
     blockedBySoldierId: null,
     rewardGold: b.gold,
     rewardExp: b.exp + Math.floor(state.wave * 1.4),
+    boss: item.archetype === 'boss' ? { phase: 1, lock: 0, cast: 0, skillCd: 0, age: 0 } : undefined,
   });
+}
+
+/** Small follower of a split enemy or of the final boss. */
+function spawnMini(state: RuntimeState, source: EnemyUnit, lane: number, x: number, y: number, hp: number): void {
+  state.enemies.push({
+    uid: allocUid(),
+    archetype: 'mini',
+    skin: undefined,
+    lane,
+    x,
+    y,
+    hp,
+    maxHp: hp,
+    shield: 0,
+    maxShield: 0,
+    atk: Math.max(6, Math.round(source.atk * (source.boss ? 0.3 : 0.5))),
+    speed: source.boss ? source.speed * 2.6 : source.speed * 1.22,
+    isFlying: false,
+    isElite: false,
+    isBoss: false,
+    affixes: [],
+    atkCooldown: 0.6,
+    healCooldown: 9,
+    slowTimer: 0,
+    slowFactor: 0,
+    freezeTimer: 0,
+    freezeImmuneTimer: 0,
+    chillStacks: 0,
+    chillTimer: 0,
+    iceShatterDmg: 0,
+    stunTimer: 0,
+    poisonStacks: 0,
+    poisonTimer: 0,
+    poisonDpsPerStack: 0,
+    poisonMaxStacks: 6,
+    poisonCorrode: false,
+    poisonDetonateCd: 0,
+    vulnTimer: 0,
+    vulnBonus: 0,
+    physVulnTimer: 0,
+    physVulnBonus: 0,
+    runeMarkTimer: 0,
+    runeMarkDmg: 0,
+    runeMarkCd: 0,
+    hurtFlash: HURT_FLASH_REST,
+    wobble: Math.random() * 6,
+    walkPhase: Math.random() * 4,
+    isMoving: true,
+    attackAnimTimer: 0,
+    blockedByHero: false,
+    blockedBySoldierId: null,
+    rewardGold: 2,
+    rewardExp: 4,
+  });
+}
+
+/** The boss changes phase at these shares of its life. */
+const BOSS_PHASE_AT = [2 / 3, 1 / 3];
+const BOSS_LOCK_S = 1.6;
+const BOSS_SUMMON_GAP = 7;
+export const BOSS_CAST_S = 1.8;
+const BOSS_STRIKE_GAP = 6.5;
+export const BOSS_STRIKE_RANGE = 170;
+
+/**
+ * Stops the life of a boss at the next phase and starts it: the boss is thrown back, shakes off
+ * everything that slows it, and cannot be hurt for a moment.
+ */
+function holdBossPhase(state: RuntimeState, enemy: EnemyUnit, L: LayoutMetrics): void {
+  const fight = enemy.boss;
+  if (!fight || fight.phase === 3) return;
+  const floor = enemy.maxHp * BOSS_PHASE_AT[fight.phase - 1];
+  if (enemy.hp > floor) return;
+  enemy.hp = floor;
+  fight.phase = fight.phase === 1 ? 2 : 3;
+  fight.lock = BOSS_LOCK_S;
+  fight.cast = 0;
+  fight.skillCd = fight.phase === 2 ? 0.2 : 1.5;
+  enemy.y = Math.max(L.spawnY, enemy.y - 80);
+  enemy.blockedByHero = false;
+  enemy.blockedBySoldierId = null;
+  enemy.freezeTimer = 0;
+  enemy.stunTimer = 0;
+  enemy.slowTimer = 0;
+  enemy.slowFactor = 0;
+  enemy.poisonStacks = 0;
+  addParticles(state, enemy.x, enemy.y, PALETTE.coral, 22, 150);
+  state.shake = Math.max(state.shake, 0.3);
+  sfx.play('drum');
+  haptics.pulse('medium');
+  showWaveBanner(state, {
+    kind: 'boss',
+    title: fight.phase === 2 ? '魔尊二段 · 召唤魔兵' : '魔尊三段 · 裂地重击',
+    subtitle: fight.phase === 2 ? '三路都会出现小魔兵，注意补漏' : '看到地面红圈就放大招打断它',
+    accent: PALETTE.coral,
+    iconSlot: 'boss_final',
+    life: 1.8,
+  });
+}
+
+/** Skills of the boss. Returns true while it stands still because of them. */
+function updateBossFight(
+  state: RuntimeState,
+  enemy: EnemyUnit,
+  dt: number,
+  L: LayoutMetrics,
+  emitPhase?: () => void,
+): boolean {
+  const fight = enemy.boss!;
+  if (fight.lock > 0) {
+    fight.lock = Math.max(0, fight.lock - dt);
+    return true;
+  }
+  if (fight.cast > 0) {
+    fight.cast = Math.max(0, fight.cast - dt);
+    if (fight.cast === 0) strikeGround(state, enemy, L, emitPhase);
+    return true;
+  }
+  if (fight.phase === 1) return false;
+  fight.skillCd -= dt;
+  if (fight.skillCd > 0) return false;
+  if (fight.phase === 2) {
+    fight.skillCd = BOSS_SUMMON_GAP;
+    enemy.attackAnimTimer = 0.42;
+    for (let lane = 0; lane < 3; lane++) {
+      if (state.enemies.length >= 60) break;
+      const y = Math.max(L.spawnY, enemy.y - 24);
+      spawnMini(state, enemy, lane, L.laneCenters[lane], y, Math.max(18, Math.round(enemy.maxHp * 0.02)));
+    }
+    return false;
+  }
+  fight.skillCd = BOSS_STRIKE_GAP;
+  fight.cast = BOSS_CAST_S;
+  sfx.play('gateHurt');
+  return true;
+}
+
+function strikeGround(
+  state: RuntimeState,
+  enemy: EnemyUnit,
+  L: LayoutMetrics,
+  emitPhase?: () => void,
+): void {
+  const { hero } = state;
+  const near = (x: number, y: number) => Math.hypot(x - enemy.x, y - enemy.y) <= BOSS_STRIKE_RANGE;
+  enemy.attackAnimTimer = 0.5;
+  for (const slot of L.towerSlots) {
+    const tower = state.towers[slot.index];
+    if (tower && near(slot.cx, slot.cy)) {
+      tower.jam = 3;
+      addParticles(state, slot.cx, slot.cy, PALETTE.woodLight, 5, 70);
+    }
+  }
+  for (const s of state.soldiers) {
+    if (near(s.x, s.y)) s.hp -= Math.round(enemy.atk * 1.2);
+  }
+  addImpactEffect(state, 'shield_slam', enemy.x, enemy.y, BOSS_STRIKE_RANGE, PALETTE.coral, 0.5);
+  addFloater(state, enemy.x, enemy.y - 40, '裂地重击！', PALETTE.coralDark, 15);
+  state.shake = Math.max(state.shake, 0.4);
+  sfx.play('cannon');
+  haptics.pulse('heavy');
+  if (isHeroOnField(state) && near(hero.x, hero.y)) applyDamageToHero(state, enemy.atk * 1.6, L);
+  if (L.gateY - enemy.y <= BOSS_STRIKE_RANGE) damageCityGate(state, 8, 'boss', L, emitPhase);
 }
 
 /**
@@ -2007,8 +2521,9 @@ function applyDamageToEnemy(
   allowRuneTrigger = true,
   source?: DamageSource,
 ): void {
-  if (enemy.hp <= 0) return;
-  let dmg = rawDmg;
+  if (enemy.hp <= 0 || (enemy.boss && enemy.boss.lock > 0)) return;
+  const base = fromHero ? rawDmg * HEROES[state.hero.id].fieldDmg : rawDmg;
+  let dmg = base;
   const hasAffix = enemy.affixes.length > 0;
   const physImm = hasAffix && damageType === 'physical' && enemy.affixes.includes('phys_immune');
   const magImm = hasAffix && damageType === 'magic' && enemy.affixes.includes('magic_immune');
@@ -2044,8 +2559,7 @@ function applyDamageToEnemy(
 
   // 白虎神兽同道易伤 + 目标易伤状态 + 物理碎甲（与通用易伤独立叠加） + 毒伤增伤
   if (isHeroOnField(state) && state.petId === 'baihu' && enemy.lane === state.hero.lane) {
-    const lv = state.save.petLevels.baihu || 1;
-    dmg *= 1 + 0.1 + (lv - 1) * 0.03;
+    dmg *= 1 + 0.1 + (getPetLevel(state) - 1) * 0.03;
   }
   if (enemy.vulnTimer > 0) {
     dmg *= 1 + enemy.vulnBonus;
@@ -2059,7 +2573,7 @@ function applyDamageToEnemy(
 
   // 龙凤两件套额外无视免疫真火伤害
   if (fromHero && hasEquipSet(state, 'longfeng')) {
-    dmg += rawDmg * 0.18;
+    dmg += base * 0.18;
   }
 
   dmg = Math.max(1, Math.round(dmg));
@@ -2075,6 +2589,7 @@ function applyDamageToEnemy(
   }
   if (dmg > 0) {
     enemy.hp -= dmg;
+    holdBossPhase(state, enemy, L);
   }
   if (enemy.hurtFlash <= HURT_FLASH_REST) enemy.hurtFlash = HURT_FLASH_TIME;
 
@@ -2145,8 +2660,8 @@ function handleEnemyDeath(
   if (enemy.isBoss || enemy.isElite) {
     const cMat = randomItem(state, COMMON_MATERIALS);
     const rMat = randomItem(state, RARE_MATERIALS);
-    state.materials[cMat] += 1;
-    state.materials[rMat] += 1;
+    gainMaterial(state, cMat);
+    gainMaterial(state, rMat);
     addFloater(
       state,
       enemy.x,
@@ -2157,8 +2672,9 @@ function handleEnemyDeath(
     );
   } else if (enemy.archetype !== 'mini' && random(state) < 0.095) {
     const mat = randomItem(state, random(state) < 0.22 ? RARE_MATERIALS : COMMON_MATERIALS);
-    state.materials[mat] += 1;
-    addFloater(state, enemy.x, enemy.y - 8, `+${MATERIALS[mat].name}`, MATERIALS[mat].color, 11);
+    const label = isForgeFinished(state) ? `+${getMaterialGold(mat)}金` : `+${MATERIALS[mat].name}`;
+    gainMaterial(state, mat);
+    addFloater(state, enemy.x, enemy.y - 8, label, MATERIALS[mat].color, 11);
   }
 
   // 5★冰塔：冰冻期间阵亡触发冰魄爆裂
@@ -2200,58 +2716,10 @@ function handleEnemyDeath(
 
   // 分裂词缀
   if (enemy.affixes.includes('split') && enemy.archetype !== 'mini' && state.enemies.length < 66) {
-    for (let s = 0; s < 2; s++) {
-      state.enemies.push({
-        uid: allocUid(),
-        archetype: 'mini',
-        skin: undefined,
-        lane: enemy.lane,
-        x: enemy.x + (s === 0 ? -9 : 9),
-        y: Math.max(L.spawnY, enemy.y - 6),
-        hp: Math.max(18, Math.round(enemy.maxHp * 0.28)),
-        maxHp: Math.max(18, Math.round(enemy.maxHp * 0.28)),
-        shield: 0,
-        maxShield: 0,
-        atk: Math.max(6, Math.round(enemy.atk * 0.5)),
-        speed: enemy.speed * 1.22,
-        isFlying: false,
-        isElite: false,
-        isBoss: false,
-        affixes: [],
-        atkCooldown: 0.6,
-        healCooldown: 9,
-        slowTimer: 0,
-        slowFactor: 0,
-        freezeTimer: 0,
-        freezeImmuneTimer: 0,
-        chillStacks: 0,
-        chillTimer: 0,
-        iceShatterDmg: 0,
-        stunTimer: 0,
-        poisonStacks: 0,
-        poisonTimer: 0,
-        poisonDpsPerStack: 0,
-        poisonMaxStacks: 6,
-        poisonCorrode: false,
-        poisonDetonateCd: 0,
-        vulnTimer: 0,
-        vulnBonus: 0,
-        physVulnTimer: 0,
-        physVulnBonus: 0,
-        runeMarkTimer: 0,
-        runeMarkDmg: 0,
-        runeMarkCd: 0,
-        hurtFlash: HURT_FLASH_REST,
-        wobble: Math.random() * 6,
-        walkPhase: Math.random() * 4,
-        isMoving: true,
-        attackAnimTimer: 0,
-        blockedByHero: false,
-        blockedBySoldierId: null,
-        rewardGold: 2,
-        rewardExp: 4,
-      });
-    }
+    const hp = Math.max(18, Math.round(enemy.maxHp * 0.28));
+    const y = Math.max(L.spawnY, enemy.y - 6);
+    spawnMini(state, enemy, enemy.lane, enemy.x - 9, y, hp);
+    spawnMini(state, enemy, enemy.lane, enemy.x + 9, y, hp);
   }
 }
 
@@ -2265,66 +2733,54 @@ function damageChallengeBoss(
   crit = false,
 ): void {
   if (!state.challenge.active) return;
-  const trialMult =
-    1 +
-    getTalentLevel(state, 't_trial') * 0.12 +
-    getCardStack(state, 'cm_6') * 0.26 +
-    (hasEquip(state, 'fengyu_boots') ? 0.22 : 0);
-  const dmg = Math.max(1, Math.round(rawDmg * trialMult));
+  const exposed = state.challenge.exposed > 0 ? 1.5 : 1;
+  const full = rawDmg * getDuelDamageMult(state) * exposed;
+  // Some ultimates would end the duel before the boss charged once
+  const dmg = Math.max(1, Math.round(Math.min(full, state.challenge.bossMaxHp * DUEL_MAX_HIT)));
   recordMatchDamage(state, 'hero', dmg);
   state.challenge.bossHp -= dmg;
   state.challenge.bossHurtFlash = HURT_FLASH_TIME;
-  const box = L.challengeBox;
-  addDamageNumber(state, DUEL_BOSS_UID, box.x + box.w - 48, box.y + 32, dmg, { crit, fromHero: true });
+  const at = getDuelBossPos(L);
+  addDamageNumber(state, DUEL_BOSS_UID, at.x, at.y - 12, dmg, { crit, fromHero: true });
   if (crit) sfx.play('crit');
   earnUltEnergy(state, 5);
 
   if (state.challenge.bossHp <= 0) {
-    const boss = CHALLENGE_BOSSES[Math.min(CHALLENGE_BOSSES.length - 1, state.challenge.tierIndex)];
-    state.challenge.active = false;
-    state.challenge.cooldownWaves = 2;
-    state.challenge.frontlineDanger = false;
-    state.challenge.dangerAlerted = false;
+    const boss = getDuelBoss(state);
+    const mode = DUEL_MODES[state.challenge.mode];
     state.challenge.tierIndex = Math.min(CHALLENGE_BOSSES.length - 1, state.challenge.tierIndex + 1);
-    state.hero.inChallenge = false;
     state.challengesWon += 1;
 
-    let bonusGold = boss.rewardGold;
-    if (getCardStack(state, 'rg_5') > 0) bonusGold += 20;
-    state.gold += bonusGold;
-    grantHeroExp(state, boss.rewardExp);
+    const forgeDone = isForgeFinished(state);
+    const goldBefore = state.gold;
+    state.gold += Math.round(boss.rewardGold * mode.rewardMult);
+    if (getCardStack(state, 'rg_5') > 0) state.gold += 20;
+    grantHeroExp(state, Math.round(boss.rewardExp * mode.rewardMult));
 
     const droppedNames: string[] = [];
-    for (let i = 0; i < boss.rareDrops; i++) {
+    for (let i = 0; i < boss.rareDrops + mode.extraRare; i++) {
       const m: MaterialId =
         i === 0
           ? 'longlin'
           : i === 1
             ? 'fengyu'
-            : randomItem(state, MATERIAL_ORDER);
-      state.materials[m] += 1;
+            : randomItem(state, i < boss.rareDrops ? MATERIAL_ORDER : RARE_MATERIALS);
+      gainMaterial(state, m);
       droppedNames.push(MATERIALS[m].name);
     }
+    const bonusGold = state.gold - goldBefore;
 
-    state.save.merit += boss.soulReward;
+    const merit = Math.round(boss.soulReward * mode.rewardMult);
+    state.save.merit += merit;
     addWeeklyProgress(state.save, 'duel');
     persistSaveData(state.save);
 
-    state.challenge.lastResultNote = `斩杀${boss.name}！获 ${droppedNames.join('·')}`;
-    addParticles(
-      state,
-      L.challengeBox.x + L.challengeBox.w * 0.5,
-      L.challengeBox.y + 40,
-      PALETTE.gold,
-      24,
-      140,
-    );
+    const loot = forgeDone ? '' : `爆出 ${droppedNames.join('+')}、`;
+    endDuel(state, 2, forgeDone ? `斩杀${boss.name}！` : `斩杀${boss.name}！获 ${droppedNames.join('·')}`);
+    addParticles(state, at.x, at.y, PALETTE.gold, 24, 140);
     celebrateBossKill(state);
     sfx.play('promote');
-    showToast(
-      state,
-      `试炼大捷！爆出 ${droppedNames.join('+')}、+${bonusGold}金、+${boss.soulReward}功勋！`,
-    );
+    showToast(state, `试炼大捷！${loot}+${bonusGold}金、+${merit}功勋！`);
   }
 }
 
@@ -2342,7 +2798,7 @@ function finishWaveAndSettleInterest(
   // 波末城门修复（裂石盾 + 玄龟神兽）
   let gateHeal = hasEquip(state, 'lieshi_shield') ? 6 : 0;
   if (state.petId === 'xuanwu') {
-    gateHeal += 3 + (state.save.petLevels.xuanwu || 1);
+    gateHeal += 3 + getPetLevel(state);
   }
   if (gateHeal > 0) {
     state.gateHp = Math.min(state.gateMaxHp, state.gateHp + gateHeal);
@@ -2372,22 +2828,21 @@ function finishWaveAndSettleInterest(
     return;
   }
 
-  addFloater(
-    state,
-    L.W * 0.5,
-    L.gateY - 18,
-    `第${state.wave}波肃清！赏金+${waveGold} 利息+${interest}`,
-    PALETTE.goldDark,
-    13,
-  );
+  // A floating number would fade over the hero before anyone has read it. News that has just
+  // appeared, e.g. materials from the last elite, stays in front of the summary.
+  const summary = `第${state.wave}波肃清！赏金 +${waveGold} · 利息 +${interest}`;
+  showToast(state, state.toastTimer > 1.2 ? `${state.toastText} ${summary}` : summary);
   state.wave += 1;
   state.subPhase = 'prep';
-  state.prepTimer = state.rules.prepSeconds;
+  state.prepTimer = hasOrdeal(state, 'hasty') ? Math.min(4, state.rules.prepSeconds) : state.rules.prepSeconds;
 }
 
 function computeMatchMerit(state: RuntimeState, wavesCleared: number, won: boolean): number {
-  const diff = DIFFICULTIES[Math.max(0, Math.min(4, state.save.selectedDiff - 1))];
-  return Math.round((wavesCleared * 6 + (won ? 45 : 0) + state.challengesWon * 14) * diff.rewardMult);
+  const diff = DIFFICULTIES[Math.max(0, Math.min(4, getMatchLevel(state) - 1))];
+  const ordealMult = state.daily ? 1 : 1 + state.ordeals.length * ORDEAL_MERIT;
+  return Math.round(
+    (wavesCleared * 6 + (won ? 45 : 0) + state.challengesWon * 14) * diff.rewardMult * ordealMult,
+  );
 }
 
 /**
@@ -2406,8 +2861,10 @@ export function abandonMatch(state: RuntimeState): number {
   state.phase = 'title';
   state.titleModal = 'none';
   state.battleModal = 'none';
+  state.pickPanel = 'none';
   state.selectedTowerSlot = null;
   state.drag = null;
+  state.daily = null;
   persistSaveData(state.save);
   return merit;
 }
@@ -2420,18 +2877,41 @@ export function concludeMatch(
   if (state.phase === 'won' || state.phase === 'lost') return;
   state.phase = won ? 'won' : 'lost';
   state.battleModal = 'none';
+  state.pickPanel = 'none';
   state.selectedTowerSlot = null;
   state.waveBanner = null;
   state.drag = null;
   state.restartGuard = 0.55;
   state.trialHeroId = null;
 
+  const { daily } = state;
   const wavesCleared = won ? state.wave : Math.max(0, state.wave - 1);
-  const rawMerit = Math.max(12, computeMatchMerit(state, wavesCleared, won));
+  let rawMerit = Math.max(12, computeMatchMerit(state, wavesCleared, won));
+  // Before the merit of this match is paid, so the advice speaks about what was left unspent
+  const advice = won ? null : getDefeatAdvice(state);
+
+  let dailyScore: number | null = null;
+  let dailyRecord = false;
+  if (daily) {
+    dailyScore = getDailyScore(state, won, wavesCleared);
+    // A match that runs past midnight still counts for the day it was started on
+    const record = state.save.daily.key === daily.key ? state.save.daily : { key: daily.key, best: 0, plays: 0 };
+    if (record.plays === 0) rawMerit += DAILY_MATCH_REWARD;
+    dailyRecord = dailyScore > record.best;
+    state.save.daily = {
+      key: daily.key,
+      best: Math.max(record.best, dailyScore),
+      plays: record.plays + 1,
+    };
+  }
 
   state.save.merit += rawMerit;
-  if (won && !state.endlessMode) {
-    addWeeklyProgress(state.save, 'win');
+  if (won && !state.endlessMode) addWeeklyProgress(state.save, 'win');
+  if (won && !state.endlessMode && !daily) {
+    if (state.save.selectedDiff >= DIFFICULTIES.length) {
+      state.save.hardestCleared = true;
+      state.save.bestOrdeals = Math.max(state.save.bestOrdeals, state.ordeals.length);
+    }
     state.save.endlessUnlocked = true;
     if (state.save.selectedDiff >= state.save.maxUnlockedDiff && state.save.maxUnlockedDiff < 5) {
       state.save.maxUnlockedDiff += 1;
@@ -2450,8 +2930,12 @@ export function concludeMatch(
 
   state.settlement = {
     won,
+    advice,
+    dailyScore,
+    dailyRecord,
+    ordeals: state.ordeals.length,
     wavesCleared,
-    difficulty: state.save.selectedDiff,
+    difficulty: getMatchLevel(state),
     endless: state.endlessMode,
     meritEarned: rawMerit,
     doubled: false,
@@ -2483,9 +2967,13 @@ export function concludeMatch(
  */
 export const SIM_STEP = 1 / 60;
 
-/** Opens the promotion or card window that is due; it waits while the player drags something. */
+/**
+ * Opens the promotion or card window that is due. It waits while the player drags something and
+ * while the duel boss winds up, because closing it would leave no time to dodge.
+ */
 function openPendingChoice(state: RuntimeState): void {
   if (state.battleModal !== 'none' || state.drag) return;
+  if (state.challenge.active && state.challenge.charge > 0) return;
   if (state.pendingPromotion) {
     state.battleModal = 'promotion';
     state.modalGuard = 0.32;
@@ -2619,7 +3107,8 @@ function stepCombat(
   } else {
     const prevClock = state.spawnClock;
     state.spawnClock = prevClock + dt;
-    if (prevClock <= RAGE_AFTER_S && state.spawnClock > RAGE_AFTER_S && state.enemies.length > 0) {
+    const rageAt = getRageStart(state);
+    if (prevClock <= rageAt && state.spawnClock > rageAt && state.enemies.length > 0) {
       showToast(state, '敌军久攻不下，攻击越来越猛！');
     }
     while (
@@ -2702,7 +3191,7 @@ function updateHeroAndChallenge(state: RuntimeState, dt: number, L: LayoutMetric
   // 持续生命回复（战意回春 + 玄龟神兽）
   let regenPct = getCardStack(state, 'sh_5') * 0.04;
   if (state.petId === 'xuanwu') {
-    regenPct += 0.025 + ((state.save.petLevels.xuanwu || 1) - 1) * 0.007;
+    regenPct += 0.025 + (getPetLevel(state) - 1) * 0.007;
   }
   if (regenPct > 0 && hero.hp < hero.maxHp) {
     hero.hp = Math.min(hero.maxHp, hero.hp + hero.maxHp * regenPct * dt);
@@ -2802,6 +3291,7 @@ function updateHeroChallengeDuel(state: RuntimeState, dt: number, L: LayoutMetri
   const hero = state.hero;
   const ch = state.challenge;
   if (ch.bossHurtFlash > 0) ch.bossHurtFlash = Math.max(0, ch.bossHurtFlash - dt);
+  if (ch.dodgeCd > 0) ch.dodgeCd = Math.max(0, ch.dodgeCd - dt);
   ch.timer -= dt;
 
   // 正面战线危机监测：有敌军逼近城门 120px 内即触发挑战舱告急提醒
@@ -2887,7 +3377,7 @@ function updateHeroChallengeDuel(state: RuntimeState, dt: number, L: LayoutMetri
       if (hero.promotion === 'liedi' && hero.shotCount % 4 === 0) {
         dmg *= 1.75;
         isCrit = true;
-        addFloater(state, L.challengeBox.x + L.challengeBox.w - 48, L.challengeBox.y + 20, '裂地重击！', PALETTE.coralDark, 12);
+        addDuelFloater(state, L, '裂地重击！', PALETTE.coralDark);
       }
     } else {
       const isStarBlast = getCardStack(state, 'mg_9') > 0 && hero.shotCount % 4 === 0;
@@ -2903,7 +3393,7 @@ function updateHeroChallengeDuel(state: RuntimeState, dt: number, L: LayoutMetri
       } else if (hero.promotion === 'bingpo' && hero.shotCount % 3 === 0) {
         dmg *= 1.65;
         isCrit = true;
-        addFloater(state, L.challengeBox.x + L.challengeBox.w - 48, L.challengeBox.y + 20, '冻伤碎冰！', PALETTE.frostJade, 12);
+        addDuelFloater(state, L, '冻伤碎冰！', PALETTE.frostJade);
       }
       if (hero.duelRuneTimer <= 0) {
         hero.duelRuneTimer = 1.2;
@@ -2917,7 +3407,7 @@ function updateHeroChallengeDuel(state: RuntimeState, dt: number, L: LayoutMetri
       const burst = Math.round(hero.atk * 1.35 + hero.duelPoisonStacks * hero.duelPoisonDps * 0.28);
       hero.duelPoisonStacks = 2;
       damageChallengeBoss(state, burst, L, true);
-      addFloater(state, L.challengeBox.x + L.challengeBox.w - 48, L.challengeBox.y + 20, '毒爆！', PALETTE.poisonMoss, 12);
+      addDuelFloater(state, L, '毒爆！', PALETTE.poisonMoss);
     }
 
     if (hero.promotion === 'mingwang') {
@@ -2926,26 +3416,54 @@ function updateHeroChallengeDuel(state: RuntimeState, dt: number, L: LayoutMetri
     sfx.play('hit');
   }
 
-  if (ch.active) {
-    const boss = CHALLENGE_BOSSES[Math.min(CHALLENGE_BOSSES.length - 1, ch.tierIndex)];
-    ch.bossAtkCooldown -= dt;
-    if (ch.bossAtkCooldown <= 0) {
-      ch.bossAtkCooldown = 1.15;
-      applyDamageToHero(state, boss.atk, L, true);
-    }
-  }
+  if (ch.active) updateDuelBoss(state, dt, L);
 
   if (ch.active && ch.timer <= 0) {
-    ch.active = false;
-    ch.cooldownWaves = 1;
-    ch.frontlineDanger = false;
-    ch.dangerAlerted = false;
-    ch.lastResultNote = '试炼超时未破，已退回守城';
-    hero.inChallenge = false;
-    hero.duelPoisonStacks = 0;
-    hero.duelPoisonTimer = 0;
-    hero.duelRuneTimer = 0;
-    showToast(state, '挑战门20秒时间到，英雄退回正面城门！');
+    endDuel(state, 1, '试炼超时未破，已退回守城');
+    showToast(state, `挑战门${DUEL_TIME_LIMIT}秒时间到，英雄退回正面城门！`);
+  }
+}
+
+/** The duel boss: quick hits, and now and then a charged one that has to be dodged or broken. */
+function updateDuelBoss(state: RuntimeState, dt: number, L: LayoutMetrics): void {
+  const ch = state.challenge;
+  const { hero } = state;
+  const mode = DUEL_MODES[ch.mode];
+  const dodging = ch.dodgeTimer > 0;
+  if (dodging) ch.dodgeTimer = Math.max(0, ch.dodgeTimer - dt);
+  if (ch.exposed > 0) {
+    ch.exposed = Math.max(0, ch.exposed - dt);
+    return;
+  }
+
+  if (ch.charge > 0) {
+    ch.charge = Math.max(0, ch.charge - dt);
+    if (ch.charge > 0) return;
+    ch.skillCd = mode.skillGap;
+    if (dodging) {
+      ch.dodgeTimer = 0;
+      ch.exposed = 1.6;
+      addDuelFloater(state, L, '闪开！反击', PALETTE.mintForest);
+      damageChallengeBoss(state, hero.atk * 2, L, true);
+    } else {
+      state.shake = Math.max(state.shake, 0.25);
+      haptics.pulse('medium');
+      sfx.play('cannon');
+      applyDamageToHero(state, getDuelReferenceHp(state) * mode.heavyPct, L, true);
+    }
+    return;
+  }
+
+  ch.skillCd -= dt;
+  if (ch.skillCd <= 0) {
+    ch.charge = DUEL_CHARGE_S;
+    sfx.play('drum');
+    return;
+  }
+  ch.bossAtkCooldown -= dt;
+  if (ch.bossAtkCooldown <= 0) {
+    ch.bossAtkCooldown = 1.15;
+    applyDamageToHero(state, getDuelReferenceHp(state) * mode.hitPct, L, true);
   }
 }
 
@@ -3194,7 +3712,7 @@ function applyDamageToHero(
     const breakDmg = Math.round(hero.atk * 1.6);
     if (inChallenge && state.challenge.active) {
       damageChallengeBoss(state, breakDmg, L, true);
-      addFloater(state, L.challengeBox.x + L.challengeBox.w - 48, L.challengeBox.y + 20, '破盾反震！', PALETTE.goldDark, 12);
+      addDuelFloater(state, L, '破盾反震！', PALETTE.goldDark);
     } else {
       addImpactEffect(state, 'shield_slam', hero.x, hero.y, 92, PALETTE.gold, 0.36);
       addFloater(state, hero.x, hero.y - 24, '破盾反震！', PALETTE.goldDark, 12.5);
@@ -3250,13 +3768,7 @@ function applyDamageToHero(
     if (inChallenge && state.challenge.active) {
       // 挑战门内重伤不死，保底剩 15% 血弹回城门
       hero.hp = Math.max(1, Math.round(hero.maxHp * 0.15));
-      hero.inChallenge = false;
-      hero.duelPoisonStacks = 0;
-      hero.duelPoisonTimer = 0;
-      hero.duelRuneTimer = 0;
-      state.challenge.active = false;
-      state.challenge.cooldownWaves = 1;
-      state.challenge.lastResultNote = '英雄受创退回城门';
+      endDuel(state, 1, '英雄受创退回城门');
       showToast(state, '挑战受挫，英雄已撤回正面城门！');
       return;
     }
@@ -3382,10 +3894,13 @@ function castChainLightning(
 }
 
 function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetrics): void {
+  if (state.drumTimer > 0) state.drumTimer = Math.max(0, state.drumTimer - dt);
+  if (state.drumCd > 0) state.drumCd = Math.max(0, state.drumCd - dt);
   const codex = getCodexBonus(state);
   const cards = state.cardStacks;
   const globalSpdBonus =
     codex.towerSpdPct +
+    (state.drumTimer > 0 ? DRUM_BONUS : 0) +
     (cards.cm_2 || 0) * 0.16 +
     (cards.tm_spd || 0) * 0.11 +
     (hasEquip(state, 'chitong_crossbow') ? 0.18 : 0);
@@ -3397,7 +3912,7 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
   const heroLane = state.hero.lane;
   const mg8Bonus = (cards.mg_8 || 0) * 0.2;
   const qilinActive = state.petId === 'qilin' && heroOnField;
-  const qilinBonus = qilinActive ? 0.12 + ((state.save.petLevels.qilin || 1) - 1) * 0.035 : 0;
+  const qilinBonus = qilinActive ? 0.12 + (getPetLevel(state) - 1) * 0.035 : 0;
 
   let dmgReady = false;
   let physTalent = 1;
@@ -3407,13 +3922,16 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
   let heroGlobalDmg = 0;
   let heroLaneDmg = 0;
   let cm5HpMult = 1;
-  let refineMult = 1;
 
   for (let i = 0; i < 12; i++) {
     const t = state.towers[i];
     if (!t) continue;
     if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 4);
     if (t.muzzleFlash > 0) t.muzzleFlash = Math.max(0, t.muzzleFlash - dt);
+    if (t.jam) {
+      t.jam = Math.max(0, t.jam - dt);
+      continue;
+    }
     const slot = L.towerSlots[i];
     if (!slot) continue;
     const def = TOWERS[t.id];
@@ -3435,20 +3953,18 @@ function updateTowersAndSoldiers(state: RuntimeState, dt: number, L: LayoutMetri
 
     if (!dmgReady) {
       dmgReady = true;
-      physTalent = 1 + (state.save.talents.t_phys || 0) * 0.08;
-      magicTalent = 1 + (state.save.talents.t_magic || 0) * 0.08;
-      barracksTalent = 1 + (state.save.talents.t_barracks || 0) * 0.12;
-      refineMult = 1 + state.refineLevel * REFINE_BONUS;
-      baseGlobalDmgMult =
-        (1 + (cards.cm_1 || 0) * 0.2) *
-        (1 + (cards.tm_atk || 0) * 0.12) *
-        refineMult;
+      physTalent = 1 + getTalentLevel(state, 't_phys') * 0.08;
+      magicTalent = 1 + getTalentLevel(state, 't_magic') * 0.08;
+      barracksTalent = 1 + getTalentLevel(state, 't_barracks') * 0.12;
+      baseGlobalDmgMult = (1 + (cards.cm_1 || 0) * 0.2) * (1 + (cards.tm_atk || 0) * 0.12);
       heroGlobalDmg = heroOnField ? heroDef.towerBonus + (heroPromo?.towerBonus || 0) : 0;
       heroLaneDmg = heroOnField ? (heroDef.laneTowerDmgBonus || 0) + (heroPromo?.laneTowerDmgBonus || 0) : 0;
       cm5HpMult = 1 + (cards.cm_5 || 0) * 0.3;
     }
 
-    const globalDmgMult = baseGlobalDmgMult * (1 + heroGlobalDmg + (inHeroLane ? heroLaneDmg : 0));
+    const refineMult = getRefineMult(state, t.id);
+    const globalDmgMult =
+      baseGlobalDmgMult * refineMult * (1 + heroGlobalDmg + (inHeroLane ? heroLaneDmg : 0));
     fireTower(
       state,
       i,
@@ -4218,13 +4734,25 @@ function applyProjectileEffects(
  * Without it a tough hero or constant stuns can hold a wave forever.
  */
 const RAGE_AFTER_S = 45;
+/** The final boss has three phases, so its wave gets more time. */
+const BOSS_RAGE_AFTER_S = 95;
 const RAGE_PER_S = 0.05;
 /** Waves beyond the regular 15 have far more life, so their rage must rise faster. */
 const ENDLESS_RAGE_PER_S = 0.12;
 
+function getRageStart(state: RuntimeState): number {
+  return buildWaveDef(state.wave, getMatchDifficulty(state).level).isBoss ? BOSS_RAGE_AFTER_S : RAGE_AFTER_S;
+}
+
+/** Seconds until the enemies of this wave turn desperate; 0 or less once they have. */
+export function getSecondsToRage(state: RuntimeState): number {
+  return getRageStart(state) - state.spawnClock;
+}
+
 function getWaveRage(state: RuntimeState): number {
+  if (state.spawnClock <= RAGE_AFTER_S) return 1;
   const perSecond = state.wave > 15 ? ENDLESS_RAGE_PER_S : RAGE_PER_S;
-  return 1 + Math.max(0, state.spawnClock - RAGE_AFTER_S) * perSecond;
+  return 1 + Math.max(0, state.spawnClock - getRageStart(state)) * perSecond;
 }
 
 function updateEnemies(
@@ -4242,7 +4770,7 @@ function updateEnemies(
   const sh7Active = hero.id === 'shield' && getCardStack(state, 'sh_7') > 0;
   const mg5Active = heroCanBlock && hero.id === 'mage' && getCardStack(state, 'mg_5') > 0;
   const baihuSlow =
-    heroCanBlock && state.petId === 'baihu' ? 0.18 + ((state.save.petLevels.baihu || 1) - 1) * 0.03 : 0;
+    heroCanBlock && state.petId === 'baihu' ? 0.18 + (getPetLevel(state) - 1) * 0.03 : 0;
   const soldiers = state.soldiers;
   const hasSoldiers = soldiers.length > 0;
   const basePoisonDps = getBaselinePoisonDps(state.wave);
@@ -4306,9 +4834,12 @@ function updateEnemies(
       if (e.poisonCorrode && e.poisonStacks >= e.poisonMaxStacks) {
         dps += Math.min(e.maxHp * 0.025, perStackDps * 3.5);
       }
-      const poisonTick = dps * dt;
-      recordMatchDamage(state, e.poisonSource || 'poison', poisonTick);
-      e.hp -= poisonTick;
+      if (!e.boss || e.boss.lock <= 0) {
+        const poisonTick = dps * dt;
+        recordMatchDamage(state, e.poisonSource || 'poison', poisonTick);
+        e.hp -= poisonTick;
+        holdBossPhase(state, e, L);
+      }
       if (e.hp <= 0) {
         handleEnemyDeath(state, e, L, false);
         state.enemies.splice(i, 1);
@@ -4363,6 +4894,14 @@ function updateEnemies(
       e.isMoving = false;
       e.stunTimer = Math.max(0, e.stunTimer - dt * rage);
       continue;
+    }
+
+    if (e.boss) {
+      e.boss.age += dt;
+      if (updateBossFight(state, e, dt, L, emitPhase)) {
+        e.isMoving = false;
+        continue;
+      }
     }
 
     // 校验兵营卫兵阻挡
@@ -4495,27 +5034,43 @@ function updateEnemies(
         if (e.atkCooldown <= 0) {
           e.atkCooldown = 1.25;
           e.attackAnimTimer = 0.42;
-          damageCityGate(state, 18, L, emitPhase);
+          damageCityGate(state, 18, 'boss', L, emitPhase);
         }
       } else {
         const gateDmg = e.isElite ? 12 : e.archetype === 'mini' ? 2 : 5;
         state.enemies.splice(i, 1);
-        damageCityGate(state, gateDmg, L, emitPhase);
+        damageCityGate(state, gateDmg, getLeakKind(e), L, emitPhase);
       }
     }
   }
 }
 
+/** Kind of an enemy that got through, for the advice after a defeat (see match.ts). */
+function getLeakKind(e: EnemyUnit): string {
+  if (e.isElite) return 'elite';
+  if (e.isFlying) return 'flying';
+  if (e.affixes.includes('phys_immune')) return 'phys_immune';
+  if (e.affixes.includes('magic_immune')) return 'magic_immune';
+  return e.archetype === 'runner' || e.affixes.includes('fast') ? 'fast' : 'normal';
+}
+
 function damageCityGate(
   state: RuntimeState,
   baseDmg: number,
+  kind: string,
   L: LayoutMetrics,
   emitPhase?: () => void,
 ): void {
   const dmg = Math.max(
     1,
-    Math.round(baseDmg * getMatchDifficulty(state).gateMult * getFrenzy(state.wave).atk),
+    Math.round(
+      baseDmg *
+        getMatchDifficulty(state).gateMult *
+        getFrenzy(state.wave).atk *
+        (hasOrdeal(state, 'fierce') ? 1.3 : 1),
+    ),
   );
+  state.gateLosses[kind] = (state.gateLosses[kind] || 0) + dmg;
   state.gateHp = Math.max(0, state.gateHp - dmg);
   if (state.challenge.active) {
     state.challenge.frontlineDanger = true;
@@ -4527,7 +5082,9 @@ function damageCityGate(
   addFloater(state, L.W * 0.5, L.gateY - 8, `城门 -${dmg}`, PALETTE.hpDanger, 14);
 
   if (state.gateHp <= 0) {
-    if (!state.reviveUsed) {
+    // No second chance in the daily match, whose scores are compared with friends
+    if (!state.reviveUsed && !state.daily) {
+      state.pickPanel = 'none';
       state.drag = null;
       state.selectedTowerSlot = null;
       state.battleModal = 'revive';
@@ -4631,6 +5188,10 @@ export function runAutoplayStep(state: RuntimeState, L: LayoutMetrics): void {
     }
   }
 
+  if (state.challenge.active && state.challenge.charge > 0 && state.challenge.charge < 0.5) {
+    dodgeDuel(state);
+  }
+
   // 5. 大招满且场上有敌群时释放大招
   if (
     state.hero.ultEnergy >= state.hero.ultMax &&
@@ -4655,9 +5216,6 @@ export function runAutoplayStep(state: RuntimeState, L: LayoutMetrics): void {
     state.enemies.length <= 4 &&
     state.gateHp >= state.gateMaxHp * 0.7
   ) {
-    const boss = CHALLENGE_BOSSES[Math.min(CHALLENGE_BOSSES.length - 1, state.challenge.tierIndex)];
-    if (state.gold >= boss.ticketCost + 25) {
-      startChallengeDuel(state);
-    }
+    if (state.gold >= getDuelTicket(state, 'normal') + 25) startChallengeDuel(state);
   }
 }

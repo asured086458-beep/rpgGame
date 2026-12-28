@@ -83,6 +83,10 @@ export interface HeroDef {
    * time from the ranger and brings enemies sooner to the heroes who fight at the gate.
    */
   shortLaneAtk: number;
+  /** Scales what the hero deals on the main field, so that the towers do most of the work there. */
+  fieldDmg: number;
+  /** Scales the damage this hero takes in a duel; the sturdier the hero, the higher. */
+  duelRisk: number;
   ultName: string;
   ultDesc: string;
   ultEnergyMax: number;
@@ -180,6 +184,8 @@ export interface DifficultyDef {
   hpMult: number;
   /** Extra enemy life per wave, as a share of the first wave's life. */
   hpGrowth: number;
+  /** Life of the final boss as a multiple of an ordinary enemy of its wave. */
+  bossHp: number;
   atkMult: number;
   speedMult: number;
   /** Multiplies the damage of enemies that reach the city gate. */
@@ -193,13 +199,37 @@ export interface ChallengeBossDef {
   tier: number;
   name: string;
   ticketCost: number;
-  timeLimit: number;
   hp: number;
-  atk: number;
   rewardGold: number;
   rewardExp: number;
   rareDrops: number;
   soulReward: number;
+}
+
+export type DuelModeId = 'normal' | 'fierce';
+
+/** How dangerous a duel in the challenge gate is and how much more it pays. */
+export interface DuelModeDef {
+  id: DuelModeId;
+  name: string;
+  ticketMult: number;
+  hpMult: number;
+  /** Life lost to one ordinary hit and to one charged hit, as a share of the hero's life. */
+  hitPct: number;
+  heavyPct: number;
+  /** Seconds between two charged hits. */
+  skillGap: number;
+  rewardMult: number;
+  extraRare: number;
+}
+
+export type OrdealId = 'stout' | 'swift' | 'fierce' | 'costly' | 'hasty' | 'ruined';
+
+/** Optional handicap for difficulty 5 and the daily match; several can be active together. */
+export interface OrdealDef {
+  id: OrdealId;
+  name: string;
+  desc: string;
 }
 
 export interface PetDef {
@@ -237,6 +267,23 @@ export interface WeeklyProgress {
   claimed: WeeklyGoalId[];
 }
 
+export type AdSlot =
+  | 'revive'
+  | 'freeSummon'
+  | 'heroRevive'
+  | 'reroll'
+  | 'trialHero'
+  | 'dailySupply'
+  | 'doubleCoins';
+
+/** Best result of the daily match with the fixed line-up. */
+export interface DailyRecord {
+  /** Day the numbers belong to (YYYY-MM-DD, Beijing time). */
+  key: string;
+  best: number;
+  plays: number;
+}
+
 export interface PlayerSettings {
   musicOn: boolean;
   sfxOn: boolean;
@@ -262,4 +309,14 @@ export interface SaveData {
   equipCodex: EquipId[];
   dailyClaims: Record<string, string>;
   weekly: WeeklyProgress;
+  /** The four tower types taken into the last match. */
+  towerPicks: TowerId[];
+  /** Difficulty 5 was won, which opens the ordeals. */
+  hardestCleared: boolean;
+  ordeals: OrdealId[];
+  /** Most ordeals ever beaten in one match. */
+  bestOrdeals: number;
+  daily: DailyRecord;
+  /** Rewarded videos taken today, by slot. */
+  adCounts: { key: string; counts: Partial<Record<AdSlot, number>> };
 }

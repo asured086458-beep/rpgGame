@@ -5,10 +5,11 @@ import { playMatch } from './referencePlayer';
 /** Share of matches the reference player should win on a new account, by difficulty (percent). */
 const TARGET_WIN_RATE = [95, 85, 65, 40, 20];
 const TOLERANCE = 10;
-const MATCHES = 100;
+/** With 100 matches the rate of a hero still swings by 10 points through luck alone. */
+const MATCHES = 300;
 
 /**
- * Plays 100 fixed matches per hero. The result only changes when the rules or numbers change, so a
+ * Plays 300 fixed matches per hero. The result only changes when the rules or numbers change, so a
  * failure here means that a change made this difficulty easier, harder or unfair to one hero.
  * Each difficulty has its own test file because Vitest runs files side by side.
  */

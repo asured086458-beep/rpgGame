@@ -1,7 +1,7 @@
 import { HEROES } from '../../src/config/heroes';
 import { createDefaultSave } from '../../src/config/progression';
-import { CHALLENGE_BOSSES } from '../../src/config/waves';
 import {
+  beatDrums,
   canRefine,
   choosePromotion,
   chooseSkillCard,
@@ -9,10 +9,17 @@ import {
   craftEquipment,
   createRuntimeState,
   DEFAULT_RULES,
+  dodgeDuel,
   getCraftableEquips,
   getCurrentSummonCost,
+  getDrumCost,
+  getDuelTicket,
+  getOrderCost,
+  getRefinableTowers,
   getRefineCost,
+  MAX_FREE_SUMMONS,
   mergeOrSwapTowers,
+  orderTower,
   refineTowers,
   startChallengeDuel,
   startNewMatch,
@@ -22,16 +29,19 @@ import {
   updateSimulation,
 } from '../../src/core/engine';
 import { computeLayoutMetrics, createEmptyLayout, LayoutMetrics } from '../../src/core/layout';
+import { rollLineup } from '../../src/core/match';
 import { random, randomItem, RandomSource } from '../../src/core/rng';
-import { RuntimeState } from '../../src/core/state';
-import { HeroId, SaveData } from '../../src/types';
+import { DailyPlan, RuntimeState } from '../../src/core/state';
+import { DuelModeId, HeroId, SaveData, TowerId } from '../../src/types';
 
 /**
  * The yardstick for all balance numbers: someone who knows the rules, does one thing every 0.8
- * seconds, picks upgrade cards at random, watches no ads and never revives the gate. It is no
- * substitute for real players, but it plays every version of the game in the same way.
+ * seconds, takes a random sound line-up, picks upgrade cards and talismans at random, uses the
+ * free summons, dodges four of five charged hits and never revives the gate. It is no substitute
+ * for real players, but it plays every version of the game in the same way.
  */
 export const REACTION_S = 0.8;
+export const DODGE_RATE = 0.8;
 
 export function createLayout(width = 390, height = 844): LayoutMetrics {
   const L = createEmptyLayout();
@@ -46,6 +56,8 @@ export interface MatchOptions {
   difficulty: number;
   seed: number;
   endless?: boolean;
+  /** Plays the match of the day instead; hero, towers and seed then come from the plan. */
+  daily?: DailyPlan;
   /** Permanent upgrades; a new account by default. */
   save?: Partial<SaveData>;
   screen?: [number, number];
@@ -56,6 +68,8 @@ export interface MatchOptions {
   reaction?: number;
   /** Stops an unfinished match after this many seconds. */
   maxSeconds?: number;
+  /** Difficulty of all duels; the ordinary one by default. */
+  duelMode?: DuelModeId;
 }
 
 export interface MatchResult {
@@ -72,6 +86,14 @@ export interface MatchResult {
   gateLeft: number;
   merit: number;
   duelsWon: number;
+  /** Length of every duel that was decided. */
+  duelSeconds: number[];
+  /** Time the final boss was on the field. */
+  bossSeconds: number;
+  /** Highest star any tower reached. */
+  topStar: number;
+  /** Share of the turns on which there was nothing useful to do or to pay for. */
+  idle: number;
   equips: number;
   refines: number;
   state: RuntimeState;
@@ -91,7 +113,23 @@ function findPair(state: RuntimeState): [number, number] | null {
   return null;
 }
 
-function act(state: RuntimeState, L: LayoutMetrics): void {
+/** The type most was invested in; ordering it leads to high stars. */
+function findMainTower(state: RuntimeState): TowerId | null {
+  let main: TowerId | null = null;
+  let most = 0;
+  for (const id of state.towerPool) {
+    if (id === 'barracks') continue;
+    const worth = state.towers.reduce((sum, t) => sum + (t && t.id === id ? 2 ** t.star : 0), 0);
+    if (worth > most) {
+      most = worth;
+      main = id;
+    }
+  }
+  return main;
+}
+
+/** Does one thing; returns false if there was nothing to do. */
+function act(state: RuntimeState, L: LayoutMetrics, player: RandomSource, mode: DuelModeId): boolean {
   const { hero } = state;
   const fighting = state.enemies.length > 0;
 
@@ -100,76 +138,89 @@ function act(state: RuntimeState, L: LayoutMetrics): void {
     hero.respawnTimer <= 0 &&
     (state.enemies.length >= 3 || state.challenge.active || state.enemies.some((e) => e.isBoss))
   ) {
-    triggerHeroUltimate(state, L);
-    return;
+    return triggerHeroUltimate(state, L);
   }
   if (fighting && !hero.inChallenge && hero.respawnTimer <= 0) {
     const front = state.enemies.reduce((a, b) => (b.y > a.y ? b : a));
     if (front.lane !== hero.lane && front.y > L.spawnY + (L.gateY - L.spawnY) * 0.45) {
       switchHeroLane(state, front.lane, L);
-      return;
+      return true;
     }
   }
   const craftable = getCraftableEquips(state);
-  if (craftable.length > 0) {
-    craftEquipment(state, craftable[0], L);
-    return;
-  }
+  if (craftable.length > 0) return craftEquipment(state, randomItem(player, craftable), L);
   const pair = findPair(state);
-  if (pair) {
-    mergeOrSwapTowers(state, pair[0], pair[1], L);
-    return;
+  if (pair) return mergeOrSwapTowers(state, pair[0], pair[1], L);
+
+  const full = state.towers.every((t) => t !== null);
+  if (!full && state.freeSummonCooldownWaves <= 0 && state.freeSummonsUsed < MAX_FREE_SUMMONS && state.wave >= 2) {
+    return summonRandomTower(state, L, true);
   }
   const { challenge } = state;
-  const boss = CHALLENGE_BOSSES[Math.min(CHALLENGE_BOSSES.length - 1, challenge.tierIndex)];
   if (
     state.wave >= 4 &&
     !challenge.active &&
     challenge.cooldownWaves === 0 &&
     hero.respawnTimer <= 0 &&
-    hero.hp > hero.maxHp * 0.6 &&
+    hero.hp > hero.maxHp * 0.85 &&
     state.enemies.length <= 4 &&
     state.gateHp >= state.gateMaxHp * 0.6 &&
-    state.gold >= boss.ticketCost + 25
+    state.gold >= getDuelTicket(state, mode) + 25
   ) {
-    startChallengeDuel(state);
-    return;
+    return startChallengeDuel(state, mode);
   }
-  const full = state.towers.every((t) => t !== null);
   const summonCost = getCurrentSummonCost(state);
   const refineCost = getRefineCost(state);
-  if (canRefine(state) && (full || refineCost < summonCost)) {
-    if (state.gold >= refineCost) refineTowers(state, L);
-  } else if (!full && state.gold >= summonCost) {
-    summonRandomTower(state, L);
+  const main = findMainTower(state);
+  if (state.enemies.length >= 4 && state.drumCd <= 0 && state.gold >= getDrumCost(state)) {
+    return beatDrums(state, L);
   }
+  if (canRefine(state) && (full || refineCost < summonCost)) {
+    if (state.gold < refineCost) return false;
+    return refineTowers(state, main || getRefinableTowers(state)[0], L);
+  }
+  if (full) return false;
+  if (main && state.nextTower === null && state.wave >= 3 && state.gold >= getOrderCost(state) + summonCost) {
+    return orderTower(state, main);
+  }
+  return state.gold >= summonCost && summonRandomTower(state, L);
 }
 
 export function playMatch(options: MatchOptions): MatchResult {
   const L = createLayout(...(options.screen || [390, 844]));
   const state = createRuntimeState({ ...DEFAULT_RULES }, L);
+  const player: RandomSource = { rng: options.seed ^ 0x5bd1e995 };
   state.save = {
     ...createDefaultSave(),
     guideDone: true,
     unlockedHeroes: ['shield', 'ranger', 'mage'],
     maxUnlockedDiff: 5,
+    towerPicks: rollLineup(player),
     ...options.save,
     selectedHero: options.hero,
     selectedDiff: options.difficulty,
   };
   state.endlessMode = !!options.endless;
+  state.daily = options.daily || null;
   state.speedMult = options.speed || 1;
   startNewMatch(state, L, undefined, options.seed);
 
-  const player: RandomSource = { rng: options.seed ^ 0x5bd1e995 };
-  const promotions = HEROES[options.hero].promotions;
+  const promotions = HEROES[state.hero.id].promotions;
   const meritBefore = state.save.merit;
   const frame = options.frame || 1 / 60;
   const maxSeconds = options.maxSeconds || 1800;
   const reaction = options.reaction || REACTION_S;
+  const duelSeconds: number[] = [];
   let nextAction = reaction;
   let choices = 0;
   let promotionWave = 0;
+  let topStar = 0;
+  let bossSeconds = 0;
+  let turns = 0;
+  let idleTurns = 0;
+  let duelStart = -1;
+  /** null while no hit is charged; otherwise whether the player will react to it. */
+  let willDodge: boolean | null = null;
 
   while (state.phase === 'playing' && state.elapsed < maxSeconds) {
     updateSimulation(state, frame, L);
@@ -183,9 +234,24 @@ export function playMatch(options: MatchOptions): MatchResult {
     } else if (state.battleModal === 'revive') {
       concludeMatch(state, false);
     }
+
+    const { challenge } = state;
+    if (challenge.active && duelStart < 0) duelStart = state.elapsed;
+    if (!challenge.active && duelStart >= 0) {
+      duelSeconds.push(state.elapsed - duelStart);
+      duelStart = -1;
+    }
+    if (challenge.charge <= 0) willDodge = null;
+    else if (willDodge === null) willDodge = random(player) < DODGE_RATE;
+    if (willDodge && challenge.charge < 0.4) dodgeDuel(state);
+    const boss = state.enemies.find((e) => e.boss);
+    if (boss) bossSeconds += frame * state.speedMult;
+
     // The clock below is simulated time, so the frame length does not change the reactions
     if (state.phase === 'playing' && state.elapsed >= nextAction) {
-      act(state, L);
+      turns++;
+      if (!act(state, L, player, options.duelMode || 'normal')) idleTurns++;
+      for (const t of state.towers) if (t) topStar = Math.max(topStar, t.star);
       nextAction += reaction * (0.75 + random(player) * 0.5);
     }
   }
@@ -201,6 +267,10 @@ export function playMatch(options: MatchOptions): MatchResult {
     gateLeft: state.gateHp / state.gateMaxHp,
     merit: state.save.merit - meritBefore,
     duelsWon: state.challengesWon,
+    duelSeconds,
+    bossSeconds,
+    topStar,
+    idle: idleTurns / Math.max(1, turns),
     equips: state.craftedEquips.length,
     refines: state.refineLevel,
     state,

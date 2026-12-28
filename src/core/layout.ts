@@ -48,12 +48,19 @@ export interface LayoutMetrics {
   btnEarlyWave: Rect;
   challengeBox: Rect;
   btnChallengeAction: Rect;
+  /** While a duel runs, the arena takes the place of both cabins. */
+  duelBox: Rect;
+  btnDodge: Rect;
+  btnRetreat: Rect;
   forgeBox: Rect;
   btnForgeCraft: Rect;
-  btnForgeCodex: Rect;
+  btnDrum: Rect;
   dockTop: number;
   btnSummon: Rect;
-  btnFreeOrSell: Rect;
+  btnOrder: Rect;
+  btnFree: Rect;
+  /** Drop area for selling a tower; covers btnOrder and btnFree during a drag. */
+  btnSell: Rect;
   btnUlt: Rect;
 }
 
@@ -157,14 +164,24 @@ export function createEmptyLayout(): LayoutMetrics {
     btnEarlyWave: z,
     challengeBox: z,
     btnChallengeAction: z,
+    duelBox: z,
+    btnDodge: z,
+    btnRetreat: z,
     forgeBox: z,
     btnForgeCraft: z,
-    btnForgeCodex: z,
+    btnDrum: z,
     dockTop: 744,
     btnSummon: z,
-    btnFreeOrSell: z,
+    btnOrder: z,
+    btnFree: z,
+    btnSell: z,
     btnUlt: z,
   };
+}
+
+/** Centre of the duel boss in the arena; its damage numbers and notes rise from there. */
+export function getDuelBossPos(L: LayoutMetrics): { x: number; y: number } {
+  return { x: L.duelBox.x + 192, y: L.duelBox.y + 44 };
 }
 
 /** Shortest logical height that still fits the HUD, three tower rows, cabins and dock. */
@@ -228,9 +245,11 @@ export function computeLayoutMetrics(canvas: HTMLCanvasElement, L: LayoutMetrics
   // 底部拇指主操作坞
   const dockH = 62;
   L.dockTop = Math.min(L.safeBottom - dockH - 4, L.H - dockH - 12);
-  L.btnSummon = { x: 10, y: L.dockTop, w: 132, h: dockH };
-  L.btnFreeOrSell = { x: 148, y: L.dockTop, w: 98, h: dockH };
-  L.btnUlt = { x: 252, y: L.dockTop, w: 128, h: dockH };
+  L.btnSummon = { x: 10, y: L.dockTop, w: 112, h: dockH };
+  L.btnOrder = { x: 127, y: L.dockTop, w: 58, h: dockH };
+  L.btnFree = { x: 190, y: L.dockTop, w: 74, h: dockH };
+  L.btnSell = { x: 127, y: L.dockTop, w: 137, h: dockH };
+  L.btnUlt = { x: 269, y: L.dockTop, w: 111, h: dockH };
 
   // 城门内侧双舱：左【挑战门试炼舱】 + 右【兵符锻造舱】
   const cabinH = 96;
@@ -239,8 +258,12 @@ export function computeLayoutMetrics(canvas: HTMLCanvasElement, L: LayoutMetrics
   L.btnChallengeAction = { x: 18, y: cabinY + 56, w: 172, h: 32 };
 
   L.forgeBox = { x: 204, y: cabinY, w: 176, h: cabinH };
-  L.btnForgeCraft = { x: 212, y: cabinY + 56, w: 102, h: 32 };
-  L.btnForgeCodex = { x: 318, y: cabinY + 56, w: 54, h: 32 };
+  L.btnForgeCraft = { x: 212, y: cabinY + 50, w: 92, h: 40 };
+  L.btnDrum = { x: 309, y: cabinY + 50, w: 64, h: 40 };
+
+  L.duelBox = { x: 10, y: cabinY, w: L.W - 20, h: cabinH };
+  L.btnDodge = { x: 252, y: cabinY + 6, w: 120, h: 50 };
+  L.btnRetreat = { x: 252, y: cabinY + 62, w: 120, h: 28 };
 
   // 城门防线与英雄换道驻守线
   L.gateY = cabinY - 22;

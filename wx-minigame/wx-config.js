@@ -9,14 +9,26 @@
  * Post-100 UV (Traffic Host Enabled):
  *   Create a 6-15s Rewarded Video Ad in mp.weixin.qq.com -> 流量主 -> 广告管理,
  *   and paste its adunit-xxxxxxxxxxxxxxxx into adUnitIds.default below.
+ *   Always fill in "default": it covers every slot that has no id of its own.
+ *   Daily limits per slot are in src/config/progression.ts (AD_DAILY_LIMITS).
  */
 module.exports = {
   adUnitIds: {
-    default: "",
+    default: '',
+    // Repair the city gate and go on after it fell
     revive: '',
-    powerup: '',
-    doubleCoins: '',
-    unlockTheme: ''
+    // One extra tower during a match
+    freeSummon: '',
+    // Hero gets up at once
+    heroRevive: '',
+    // Other cards in the level-up window
+    reroll: '',
+    // Try a locked hero for one match
+    trialHero: '',
+    // Second daily supply
+    dailySupply: '',
+    // Double merit after a match
+    doubleCoins: ''
   },
   // 'free' = instant free reward when adUnitId is empty (recommended for WeChat review)
   noAdFallbackMode: 'free',

@@ -54,9 +54,14 @@ export function describeGuide(state: RuntimeState, L: LayoutMetrics): GuideView 
     };
   }
   if (step === 'lane') {
+    // The step stays after the enemies died, so the text must not claim that they are coming
+    const lane = LANE_NAMES[guide.lane];
+    const enemyThere = state.enemies.some((e) => e.lane === guide.lane);
     return {
       title: '英雄换道',
-      text: `${LANE_NAMES[guide.lane]}来了敌人！点一下「换防」，或把英雄拖过去拦住他们`,
+      text: enemyThere
+        ? `${lane}来了敌人！点一下「换防」，或把英雄拖过去拦住他们`
+        : `敌人会分三路进攻。点一下${lane}的「换防」，或把英雄拖过去，试试换道`,
       targets: [laneRect(L, state.hero.lane), laneRect(L, guide.lane)],
     };
   }

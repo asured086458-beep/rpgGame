@@ -5,7 +5,9 @@ import {
   EquipId,
   GameRules,
   HeroId,
+  DuelModeId,
   MaterialId,
+  OrdealId,
   PetId,
   PromotionId,
   SaveData,
@@ -16,6 +18,7 @@ export type ScreenPhase = 'title' | 'playing' | 'won' | 'lost';
 export type TitleModal = 'none' | 'heroes' | 'talents' | 'pets' | 'codex' | 'daily' | 'settings';
 export type BattleModal =
   | 'none'
+  | 'draft'
   | 'levelup'
   | 'promotion'
   | 'forge'
@@ -36,6 +39,20 @@ export interface TowerInstance {
   recoil: number;
   muzzleFlash: number;
   fireAngle: number;
+  /** Seconds the tower cannot shoot after the final boss struck the ground. */
+  jam?: number;
+}
+
+/** Extra state of the final boss: it fights in three phases with a short pause between them. */
+export interface BossFight {
+  phase: 1 | 2 | 3;
+  /** Seconds left of the change to the next phase; the boss cannot be hurt meanwhile. */
+  lock: number;
+  /** Seconds until the ground strike being charged lands; 0 when none is charged. */
+  cast: number;
+  skillCd: number;
+  /** Seconds since the boss entered the field. */
+  age: number;
 }
 
 export interface SoldierUnit {
@@ -112,6 +129,7 @@ export interface EnemyUnit {
   blockedBySoldierId: number | null;
   rewardGold: number;
   rewardExp: number;
+  boss?: BossFight;
 }
 
 export interface GroundHazard {
@@ -367,11 +385,21 @@ export interface HeroRuntime {
 export interface ChallengeState {
   unlocked: boolean;
   active: boolean;
+  mode: DuelModeId;
   tierIndex: number;
   bossHp: number;
   bossMaxHp: number;
   bossAtkCooldown: number;
   timer: number;
+  /** Seconds until the charged hit lands; 0 while none is charged. */
+  charge: number;
+  /** Seconds until the next charge starts. */
+  skillCd: number;
+  /** The hero avoids a charged hit that lands while this is above 0. */
+  dodgeTimer: number;
+  dodgeCd: number;
+  /** The boss is off balance: it does nothing and takes more damage. */
+  exposed: number;
   cooldownWaves: number;
   bossHurtFlash: number;
   frontlineDanger: boolean;
@@ -401,8 +429,31 @@ export interface DragState {
   y: number;
 }
 
+/** Why a match was lost and what helps; `jump` is the window of the title screen to open. */
+export interface DefeatAdvice {
+  reason: string;
+  tip: string;
+  jump: TitleModal;
+  jumpLabel: string;
+}
+
+/** The match everybody plays today: same hero, towers, ordeals and random numbers. */
+export interface DailyPlan {
+  key: string;
+  seed: number;
+  heroId: HeroId;
+  petId: PetId;
+  pool: TowerId[];
+  ordeals: OrdealId[];
+}
+
 export interface SettlementSummary {
   won: boolean;
+  advice: DefeatAdvice | null;
+  /** Points of the daily match; null in other matches. */
+  dailyScore: number | null;
+  dailyRecord: boolean;
+  ordeals: number;
   wavesCleared: number;
   difficulty: number;
   endless: boolean;
@@ -426,7 +477,12 @@ export interface RuntimeState {
   titleModal: TitleModal;
   battleModal: BattleModal;
   codexTab: 'equip' | 'tower';
+  /** Tower whose traits the codex shows. */
+  codexTower: TowerId;
   affixTab: 'affix' | 'tower' | 'build';
+  arenaTab: 'daily' | 'ordeal' | 'rank';
+  /** Row of towers above the dock: choose the next summon or the tower type to refine. */
+  pickPanel: 'none' | 'order' | 'refine';
   selectedTowerSlot: number | null;
   modalGuard: number;
   restartGuard: number;
@@ -457,8 +513,25 @@ export interface RuntimeState {
   gold: number;
   summonCount: number;
   freeSummonCooldownWaves: number;
-  /** Times the whole tower park was refined with spare gold in this match. */
+  freeSummonsUsed: number;
+  /** Tower types that can be summoned in this match. */
+  towerPool: TowerId[];
+  /** Type the player ordered for the next summon. */
+  nextTower: TowerId | null;
+  /** Ordered summons so far; each one makes the next a little dearer. */
+  orderCount: number;
+  /** Seconds the drums still speed up all towers, and until they can be beaten again. */
+  drumTimer: number;
+  drumCd: number;
+  /** Handicaps of this match. */
+  ordeals: OrdealId[];
+  /** Set while the daily match is played. */
+  daily: DailyPlan | null;
+  /** Refinements of each tower type, and all of them together. */
+  refineLevels: Record<TowerId, number>;
   refineLevel: number;
+  /** Damage the gate took, by the kind of enemy that dealt it. */
+  gateLosses: Record<string, number>;
   /** 0 on normal screens, 1 on 16:9 screens; see HeroDef.shortLaneAtk. */
   laneShortage: number;
   gateHp: number;

@@ -12,12 +12,16 @@ import {
   persistSaveData,
   PET_MAX_LEVEL,
   PETS,
+  POOL_SIZE,
   TALENTS,
 } from './config/progression';
+import { TOWER_ORDER } from './config/towers';
+import { ORDEALS } from './config/waves';
 import {
   abandonMatch,
   askAbandonMatch,
   autoPauseMatch,
+  beatDrums,
   beginWaveCombat,
   choosePromotion,
   chooseSkillCard,
@@ -25,9 +29,12 @@ import {
   concludeMatch,
   craftEquipment,
   createRuntimeState,
+  dodgeDuel,
   endRewardAd,
+  MAX_FREE_SUMMONS,
   mergeOrSwapTowers,
   openBattleModal,
+  orderTower,
   refineTowers,
   resolveGameRules,
   retreatFromChallenge,
@@ -47,12 +54,25 @@ import {
 } from './core/engine';
 import { endGuide } from './core/guide';
 import { computeLayoutMetrics, createEmptyLayout, pickHitTarget, pointInRect } from './core/layout';
+import { getDailyPlan } from './core/match';
+import { requestFriendRank, submitDailyScore } from './core/social';
 import { RuntimeState } from './core/state';
 import { drawCharacterSlot } from './render/characters';
 import { loadSprites, SpriteConfig } from './render/spriteLoader';
 import { SpriteMap } from './render/sprites';
-import { renderFullGame, renderLoadingScreen, UiActionTarget } from './render/ui';
-import { EquipId, HeroId, PetId, PromotionId, WeeklyGoalId } from './types';
+import { friendRankRect } from './render/panels';
+import { renderFullGame, renderLoadingScreen } from './render/ui';
+import { UiActionTarget } from './render/widgets';
+import {
+  DuelModeId,
+  EquipId,
+  HeroId,
+  OrdealId,
+  PetId,
+  PromotionId,
+  TowerId,
+  WeeklyGoalId,
+} from './types';
 
 interface HostGameGlobal extends SpriteConfig {
   title?: string;
@@ -123,6 +143,18 @@ const NOTICE_MS = 2500;
   function emitPhase(): void {
     const score = state.phase === 'won' ? state.wave * 100 + state.kills : state.kills;
     postToHost({ type: 'state', phase: state.phase, score });
+    const ended = state.phase === 'won' || state.phase === 'lost';
+    if (ended && state.settlement?.dailyRecord) submitDailyScore(state.save.daily.key, state.save.daily.best);
+  }
+
+  /** Starts a match; the player first chooses the towers, unless the match brings its own. */
+  function launchMatch(): void {
+    startNewMatch(state, L, emitPhase);
+    if (!state.guide && !state.daily) {
+      state.battleModal = 'draft';
+      // The start button of the window lies where the last tap may have been
+      state.modalGuard = 0.3;
+    }
   }
 
   window.addEventListener('error', (ev) => {
@@ -296,11 +328,57 @@ const NOTICE_MS = 2500;
         }
         break;
       case 'start_match':
-        startNewMatch(state, L, emitPhase);
+        state.daily = null;
+        launchMatch();
+        break;
+      case 'start_daily':
+        state.endlessMode = false;
+        state.daily = getDailyPlan();
+        launchMatch();
+        break;
+      case 'toggle_pick': {
+        const pool = state.towerPool;
+        const id = payload as TowerId;
+        if (pool.includes(id)) state.towerPool = pool.filter((t) => t !== id);
+        else if (pool.length < POOL_SIZE) state.towerPool = TOWER_ORDER.filter((t) => t === id || pool.includes(t));
+        else {
+          showToast(state, `最多带 ${POOL_SIZE} 种塔，先点掉一种再换`);
+          break;
+        }
+        sfx.play('tap');
+        break;
+      }
+      case 'confirm_draft':
+        if (state.modalGuard > 0 || state.towerPool.length !== POOL_SIZE) break;
+        state.save.towerPicks = [...state.towerPool];
+        persistSaveData(state.save);
+        state.battleModal = 'none';
+        sfx.play('drum');
+        break;
+      case 'toggle_ordeal': {
+        if (!state.save.hardestCleared) break;
+        const chosen = state.save.ordeals;
+        const id = payload as OrdealId;
+        state.save.ordeals = ORDEALS.map((o) => o.id).filter((o) =>
+          o === id ? !chosen.includes(o) : chosen.includes(o),
+        );
+        persistSaveData(state.save);
+        sfx.play('tap');
+        break;
+      }
+      case 'set_arena_tab':
+        state.arenaTab = payload as RuntimeState['arenaTab'];
+        if (state.arenaTab === 'rank') {
+          const r = friendRankRect(L);
+          const px = L.dpr * L.scale;
+          requestFriendRank(getDailyKey(), r.w * px, r.h * px, px);
+        }
+        sfx.play('tap');
         break;
       case 'open_title_modal':
         state.titleModal = (payload as RuntimeState['titleModal']) || 'none';
         if (state.titleModal === 'codex') state.codexTab = 'equip';
+        if (state.titleModal === 'daily') state.arenaTab = 'daily';
         sfx.play('tap');
         break;
       case 'close_title_modal':
@@ -309,6 +387,10 @@ const NOTICE_MS = 2500;
         break;
       case 'set_codex_tab':
         state.codexTab = payload === 'tower' ? 'tower' : 'equip';
+        sfx.play('tap');
+        break;
+      case 'pick_codex_tower':
+        state.codexTower = payload as TowerId;
         sfx.play('tap');
         break;
       case 'set_affix_tab':
@@ -432,20 +514,34 @@ const NOTICE_MS = 2500;
       case 'summon_tower':
         summonRandomTower(state, L, false);
         break;
-      case 'refine_towers':
-        refineTowers(state, L);
+      case 'toggle_pick_panel': {
+        const panel = payload as RuntimeState['pickPanel'];
+        state.pickPanel = state.pickPanel === panel ? 'none' : panel;
+        state.selectedTowerSlot = null;
+        sfx.play('tap');
+        break;
+      }
+      case 'order_tower':
+        if (orderTower(state, payload as TowerId)) state.pickPanel = 'none';
+        break;
+      case 'refine_tower':
+        if (refineTowers(state, payload as TowerId, L)) state.pickPanel = 'none';
+        break;
+      case 'beat_drums':
+        beatDrums(state, L);
+        break;
+      case 'dodge_duel':
+        dodgeDuel(state);
         break;
       case 'free_summon_ad':
-        if (state.freeSummonCooldownWaves <= 0) {
+        if (state.freeSummonCooldownWaves <= 0 && state.freeSummonsUsed < MAX_FREE_SUMMONS) {
           if (!state.towers.some((t) => t === null)) {
             showToast(state, '请先合并或回收腾出空塔位！');
             break;
           }
           watchRewardAd(state, 'freeSummon', () => {
             if (state.phase !== 'playing') return;
-            if (summonRandomTower(state, L, true)) {
-              state.freeSummonCooldownWaves = 2;
-            }
+            summonRandomTower(state, L, true);
           });
         }
         break;
@@ -470,12 +566,11 @@ const NOTICE_MS = 2500;
         }
         break;
       case 'start_challenge':
-        startChallengeDuel(state);
+        startChallengeDuel(state, (payload as DuelModeId) || 'normal');
         break;
       case 'retreat_challenge':
         retreatFromChallenge(state);
         break;
-      case 'craft_quick':
       case 'craft_equip':
         if (payload) {
           craftEquipment(state, payload as EquipId, L);
@@ -511,9 +606,11 @@ const NOTICE_MS = 2500;
       case 'confirm_restart':
       case 'confirm_quit': {
         if (state.battleModal !== action || state.modalGuard > 0) break;
+        const wasDaily = state.daily !== null;
         const merit = abandonMatch(state);
         if (action === 'confirm_restart') {
-          startNewMatch(state, L, emitPhase);
+          if (wasDaily) state.daily = getDailyPlan();
+          launchMatch();
         } else {
           sfx.play('tap');
           emitPhase();
@@ -570,7 +667,9 @@ const NOTICE_MS = 2500;
         break;
       case 'restart_match':
         if (state.restartGuard <= 0) {
-          startNewMatch(state, L, emitPhase);
+          // Past midnight this is already the match of the new day
+          if (state.daily) state.daily = getDailyPlan();
+          launchMatch();
         }
         break;
       case 'back_to_title':
@@ -578,7 +677,11 @@ const NOTICE_MS = 2500;
         if (state.phase === 'playing') break;
         state.phase = 'title';
         state.battleModal = 'none';
-        state.titleModal = 'none';
+        // The advice after a defeat leads straight to the window that helps
+        state.titleModal = (payload as RuntimeState['titleModal']) || 'none';
+        state.codexTab = 'equip';
+        state.arenaTab = 'daily';
+        state.daily = null;
         sfx.play('tap');
         emitPhase();
         break;
@@ -751,7 +854,7 @@ const NOTICE_MS = 2500;
     }
 
     // 拖到底部回收按钮出售返还 70%+
-    if (pointInRect(pt.x, pt.y, L.btnFreeOrSell, 10)) {
+    if (pointInRect(pt.x, pt.y, L.btnSell, 10)) {
       sellTower(state, drag.fromSlotIndex, L);
       return;
     }
@@ -792,15 +895,20 @@ const NOTICE_MS = 2500;
     if (state.adStartedAt !== null) return;
     if (state.phase === 'title' && state.titleModal === 'none' && (k === 'enter' || k === ' ')) {
       e.preventDefault();
-      startNewMatch(state, L, emitPhase);
+      dispatchUiAction('start_match');
       return;
     }
     if ((state.phase === 'won' || state.phase === 'lost') && (k === 'enter' || k === ' ')) {
       e.preventDefault();
-      if (state.restartGuard <= 0) startNewMatch(state, L, emitPhase);
+      dispatchUiAction('restart_match');
       return;
     }
     if (state.phase !== 'playing') return;
+    if (state.battleModal === 'draft' && (k === 'enter' || k === ' ')) {
+      e.preventDefault();
+      dispatchUiAction('confirm_draft');
+      return;
+    }
 
     if (k === 'p' || k === 'escape') {
       if (!closeBattleModal(state)) openBattleModal(state, 'pause');
@@ -821,6 +929,8 @@ const NOTICE_MS = 2500;
       summonRandomTower(state, L, false);
     } else if (k === 'q' || k === 'e') {
       triggerHeroUltimate(state, L);
+    } else if (k === 'f') {
+      dodgeDuel(state);
     } else if (k === 'c') {
       if (state.challenge.active) retreatFromChallenge(state);
       else startChallengeDuel(state);

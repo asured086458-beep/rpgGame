@@ -140,20 +140,19 @@ describe('《蜀道守卫》配置完整性与数值平衡验证', () => {
     expect(state.challenge.cooldownWaves).toBe(1);
   });
 
-  it('全流程模拟三大英雄 15 波难1对局：验证 10 级觉醒触发且单局时长落在 3–5 分钟区间', () => {
+  it('全流程模拟三大英雄 15 波难1对局：验证 10 级觉醒触发且单局时长落在 3–7 分钟区间', () => {
     for (const heroId of HERO_ORDER) {
       const L = createTestLayout();
       const state = createRuntimeState({ ...DEFAULT_RULES }, L);
       state.save.selectedHero = heroId;
       state.save.unlockedHeroes = ['shield', 'ranger', 'mage'];
-      startNewMatch(state, L);
+      startNewMatch(state, L, undefined, 1);
 
       let simSeconds = 0;
       const step = 0.05;
       let autoAcc = 0;
 
-      // 最多模拟 360 秒（6 分钟上限）
-      while (state.phase === 'playing' && simSeconds < 360) {
+      while (state.phase === 'playing' && simSeconds < 600) {
         updateSimulation(state, step, L);
         simSeconds += step;
         autoAcc += step;
@@ -166,9 +165,9 @@ describe('《蜀道守卫》配置完整性与数值平衡验证', () => {
       expect(state.phase).toBe('won');
       expect(state.hero.level).toBeGreaterThanOrEqual(10);
       expect(state.hero.promotion).not.toBeNull();
-      // 校验 1× 速单局真实耗时处于 165s ~ 320s（约 2.8 ~ 5.3 分钟黄金区间）
-      expect(simSeconds).toBeGreaterThanOrEqual(165);
-      expect(simSeconds).toBeLessThanOrEqual(320);
+      // Real time at normal speed; the final boss alone takes about a minute
+      expect(simSeconds).toBeGreaterThanOrEqual(180);
+      expect(simSeconds).toBeLessThanOrEqual(420);
     }
   });
 
@@ -204,7 +203,10 @@ describe('《蜀道守卫》配置完整性与数值平衡验证', () => {
           const before = health();
           triggerHeroUltimate(state, L);
           casts.push(t);
-          if (heroId === 'shield') expect(before - health()).toBeGreaterThan(hero.atk * 8 * 18);
+          // Everything the hero does on the field is scaled by the same factor
+          if (heroId === 'shield') {
+            expect(before - health()).toBeGreaterThan(hero.atk * HEROES[heroId].fieldDmg * 8 * 18);
+          }
         }
       }
       expect(casts.length, heroId).toBeGreaterThanOrEqual(2);
