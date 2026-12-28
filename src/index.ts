@@ -312,7 +312,7 @@ const NOTICE_MS = 2500;
         sfx.play('tap');
         break;
       case 'set_affix_tab':
-        state.affixTab = payload === 'tower' ? 'tower' : 'affix';
+        state.affixTab = payload === 'tower' ? 'tower' : payload === 'build' ? 'build' : 'affix';
         sfx.play('tap');
         break;
       case 'close_tower_info':
@@ -487,6 +487,12 @@ const NOTICE_MS = 2500;
       case 'open_affix_modal':
         if (openBattleModal(state, 'affix')) {
           state.affixTab = 'affix';
+          sfx.play('tap');
+        }
+        break;
+      case 'open_build_modal':
+        if (openBattleModal(state, 'affix')) {
+          state.affixTab = 'build';
           sfx.play('tap');
         }
         break;

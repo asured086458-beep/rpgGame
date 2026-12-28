@@ -3,14 +3,26 @@ import atlasFile from '../assets/atlas/atlases.json';
 import game from '../game.json';
 import { HERO_ORDER, HEROES } from '../src/config/heroes';
 import { buildWaveDef } from '../src/config/waves';
-import { beginWaveCombat, createRuntimeState, DEFAULT_RULES, startNewMatch } from '../src/core/engine';
-import { addSkyBolt, startUltFx } from '../src/core/feedback';
+import {
+  beginWaveCombat,
+  concludeMatch,
+  createRuntimeState,
+  DEFAULT_RULES,
+  startNewMatch,
+} from '../src/core/engine';
+import { addSkyBolt, showWaveBanner, startUltFx } from '../src/core/feedback';
+import {
+  drawSeasonAtmosphere,
+  drawTowerTacticalOverlay,
+  drawWaveBanner,
+  getSeasonParticleCount,
+} from '../src/render/atmosphere';
 import { getFieldThemeIndex } from '../src/render/battlefield';
 import { loadSprites } from '../src/render/spriteLoader';
 import { AtlasEntry, blitSprite, Sprite, SpriteMap, spriteFromAtlas, spriteFromImage, SpriteSource } from '../src/render/sprites';
 import { fitFont, wrapText } from '../src/render/text';
 import { titleAnchors } from '../src/render/titleArt';
-import { HEALTH_NOTICE, renderLoadingScreen } from '../src/render/ui';
+import { HEALTH_NOTICE, renderFullGame, renderLoadingScreen } from '../src/render/ui';
 import { drawSkyBolt, drawUltAir, drawUltBanner, drawUltGround } from '../src/render/ultFx';
 import { HeroId, PromotionId } from '../src/types';
 import { createLayout } from './support/referencePlayer';
@@ -342,5 +354,94 @@ describe('文字', () => {
     expect(first).toBeGreaterThan(0);
     expect(measured).toBe(first);
     expect(g.font).toBe(font);
+  });
+});
+
+describe('战场氛围、空间战术提示与构筑/战报渲染', () => {
+  it('三季飘落按帧率自动降密，且在所有屏幕与季节下安全绘制', () => {
+    expect([20, 32, 42, 60].map(getSeasonParticleCount)).toEqual([0, 5, 10, 18]);
+    for (const [w, h] of SCREENS) {
+      const L = createLayout(w, h);
+      const state = createRuntimeState({ ...DEFAULT_RULES }, L);
+      startNewMatch(state, L, undefined, 1);
+      const { g, problems, depth } = createStrictCanvas();
+
+      // 三季飘落与波次卷轴横幅
+      for (const wave of [1, 6, 11, 15]) {
+        state.wave = wave;
+        showWaveBanner(state, {
+          kind: wave === 15 ? 'boss' : 'season',
+          title: `波次${wave}`,
+          subtitle: '测试副标题',
+          accent: '#FF6B35',
+          iconSlot: wave === 15 ? 'boss_final' : undefined,
+          life: 2,
+        });
+        state.waveBanner!.age = 0.5;
+        drawSeasonAtmosphere(g, state, L, 1.25);
+        drawWaveBanner(g, state, L, {});
+      }
+
+      // 选中远程塔、选中兵营、拖拽塔悬停、英雄号令连线
+      state.towers[0] = {
+        uid: 1, slotIndex: 0, id: 'arrow', star: 3, investedGold: 30,
+        cooldown: 0, shotCount: 0, recoil: 0, muzzleFlash: 0, fireAngle: 0,
+      };
+      state.towers[1] = {
+        uid: 2, slotIndex: 1, id: 'barracks', star: 2, investedGold: 20,
+        cooldown: 0, shotCount: 0, recoil: 0, muzzleFlash: 0, fireAngle: 0,
+      };
+      state.selectedTowerSlot = 0;
+      state.hero.lane = 0;
+      state.hero.laneBuffTimer = 2.5;
+      drawTowerTacticalOverlay(g, state, L, 0.5);
+      state.selectedTowerSlot = 1;
+      drawTowerTacticalOverlay(g, state, L, 0.5);
+      state.drag = {
+        active: true, pointerId: 1, kind: 'tower', fromSlotIndex: 0,
+        startX: L.towerSlots[0].cx, startY: L.towerSlots[0].cy,
+        x: L.towerSlots[2].cx, y: L.towerSlots[2].cy,
+      };
+      drawTowerTacticalOverlay(g, state, L, 0.5);
+      state.drag = null;
+
+      expect([...problems].join(), `${w}×${h}`).toBe('');
+      expect(depth(), `${w}×${h}`).toBe(0);
+    }
+  });
+
+  it('当前构筑页签、挑战门危机预警与结算战报卡片都能无错渲染', () => {
+    for (const [w, h] of SCREENS) {
+      const L = createLayout(w, h);
+      const state = createRuntimeState({ ...DEFAULT_RULES }, L);
+      state.save.guideDone = true;
+      startNewMatch(state, L, undefined, 1);
+      state.cardStacks.cm_1 = 2;
+      state.cardStacks.sh_1 = 1;
+      state.craftedEquips = ['xuantie_armor'];
+      state.challenge.active = true;
+      state.challenge.frontlineDanger = true;
+      state.challenge.timer = 12.5;
+      state.hero.inChallenge = true;
+
+      const { g, texts, problems, depth } = createStrictCanvas();
+      renderFullGame(g, { width: w, height: h } as HTMLCanvasElement, state, L, {}, 1.2);
+      expect(texts.some((t) => t.includes('正面告急')), `${w}×${h}`).toBe(true);
+
+      state.battleModal = 'affix';
+      state.affixTab = 'build';
+      renderFullGame(g, { width: w, height: h } as HTMLCanvasElement, state, L, {}, 1.4);
+      expect(texts.some((t) => t.includes('本局实时构筑与战力总览')), `${w}×${h}`).toBe(true);
+
+      state.damageStats.hero = 4200;
+      state.damageStats.towers.cannon = 6100;
+      state.damageStats.towers.arrow = 2500;
+      concludeMatch(state, true);
+      renderFullGame(g, { width: w, height: h } as HTMLCanvasElement, state, L, {}, 1.6);
+      expect(texts.some((t) => t.includes('输出MVP：石炮')), `${w}×${h}`).toBe(true);
+
+      expect([...problems].join(), `${w}×${h}`).toBe('');
+      expect(depth(), `${w}×${h}`).toBe(0);
+    }
   });
 });

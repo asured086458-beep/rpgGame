@@ -3,13 +3,18 @@ import { parseSong, SongId, SONGS } from '../src/audio/songs';
 import { INSTRUMENTS, renderSfx, SFX, SfxName, SYNTH_RATE } from '../src/audio/synth';
 import { createDefaultSave } from '../src/config/progression';
 import {
+  addFloater,
   beginWaveCombat,
   choosePromotion,
   chooseSkillCard,
+  concludeMatch,
   createRuntimeState,
   DEFAULT_RULES,
   getCurrentSummonCost,
+  getHeroBuildSummary,
   mergeOrSwapTowers,
+  retreatFromChallenge,
+  startChallengeDuel,
   startNewMatch,
   summonRandomTower,
   switchHeroLane,
@@ -336,5 +341,99 @@ describe('Generated audio', () => {
       const cents = 1200 * Math.log2(expected / lag);
       expect(Math.abs(cents)).toBeLessThan(5);
     }
+  });
+});
+
+describe('Combat polish & feedback upgrades', () => {
+  it('stacks simultaneous floaters vertically without overlap and clamps them below HUD', () => {
+    const { L, state } = createMatch(true);
+    addFloater(state, 100, 260, '1★石炮');
+    addFloater(state, 100, 260, '升至 2★！');
+    addFloater(state, 100, 260, '暴击');
+    const ys = state.floaters.map((f) => f.y).sort((a, b) => a - b);
+    expect(ys[1] - ys[0]).toBeGreaterThanOrEqual(16);
+    expect(ys[2] - ys[1]).toBeGreaterThanOrEqual(16);
+
+    addFloater(state, 5, L.battleTop + 20, '边界测试');
+    addDamageNumber(state, 777, 195, L.battleTop + 10, 162);
+    for (let i = 0; i < 20; i++) updateSimulation(state, STEP, L);
+    for (const f of state.floaters) {
+      expect(f.y).toBeGreaterThanOrEqual(L.battleTop + 14);
+      expect(f.x).toBeGreaterThanOrEqual(30);
+      expect(f.x).toBeLessThanOrEqual(L.W - 30);
+    }
+    for (const d of state.damageNumbers) {
+      expect(d.y).toBeGreaterThanOrEqual(L.battleTop + 14);
+    }
+  });
+
+  it('triggers non-blocking wave banners for elites, season changes, boss and frenzy', () => {
+    const { L, state } = createMatch(true);
+    const triggerWave = (w: number, endless = false): RuntimeState['waveBanner'] => {
+      state.endlessMode = endless;
+      state.wave = w;
+      state.subPhase = 'prep';
+      state.waveBanner = null;
+      beginWaveCombat(state, false, L);
+      return state.waveBanner;
+    };
+    expect(triggerWave(5)?.kind).toBe('elite');
+    expect(triggerWave(5)?.iconSlot).toBe('enemy_vanguard');
+    expect(triggerWave(6)?.kind).toBe('season');
+    expect(triggerWave(10)?.kind).toBe('elite');
+    expect(triggerWave(10)?.iconSlot).toBe('enemy_twin');
+    expect(triggerWave(11)?.kind).toBe('season');
+    expect(triggerWave(15)?.kind).toBe('boss');
+    expect(triggerWave(15)?.iconSlot).toBe('boss_final');
+    expect(triggerWave(21, true)?.kind).toBe('frenzy');
+
+    for (let i = 0; i < 80; i++) updateSimulation(state, STEP, L);
+    expect(state.waveBanner).toBeNull();
+  });
+
+  it('raises frontline danger inside challenge duels when enemies near the gate', () => {
+    const { L, state, enemy } = createDuel();
+    state.wave = 3;
+    state.gold = 200;
+    expect(startChallengeDuel(state)).toBe(true);
+    expect(state.challenge.frontlineDanger).toBe(false);
+
+    enemy.y = L.gateY - 90;
+    updateSimulation(state, STEP, L);
+    expect(state.challenge.frontlineDanger).toBe(true);
+    expect(state.challenge.dangerAlerted).toBe(true);
+
+    retreatFromChallenge(state);
+    expect(state.challenge.frontlineDanger).toBe(false);
+    expect(state.challenge.dangerAlerted).toBe(false);
+  });
+
+  it('summarizes active build stats and records hero/tower damage in settlement', () => {
+    const { L, state, enemy } = createDuel();
+    state.cardStacks.cm_1 = 2;
+    state.refineLevel = 2;
+    const summary = getHeroBuildSummary(state);
+    expect(summary.refineLevel).toBe(2);
+    expect(summary.cards.some((c) => c.id === 'cm_1' && c.stacks === 2)).toBe(true);
+
+    state.towers[1] = {
+      uid: 99,
+      slotIndex: 1,
+      id: 'arrow',
+      star: 2,
+      investedGold: 20,
+      cooldown: 0,
+      shotCount: 0,
+      recoil: 0,
+      muzzleFlash: 0,
+      fireAngle: 0,
+    };
+    enemy.y = L.towerSlots[1].cy;
+    for (let i = 0; i < 60; i++) updateSimulation(state, STEP, L);
+    concludeMatch(state, true);
+    expect(state.settlement).not.toBeNull();
+    expect((state.settlement?.heroDamage || 0) + (state.settlement?.towerDamage.arrow || 0)).toBeGreaterThan(0);
+    expect(state.settlement?.towerDamage.arrow || 0).toBeGreaterThan(0);
+    expect(state.settlement?.refineLevel).toBe(2);
   });
 });

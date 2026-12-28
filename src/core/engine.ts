@@ -5,7 +5,7 @@ import { HEROES, SKILL_CARDS } from '../config/heroes';
 import { PALETTE } from '../config/palette';
 import { addWeeklyProgress, loadSaveData, persistSaveData, PETS, TALENTS } from '../config/progression';
 import { getTowerStarMultiplier, TOWER_ORDER, TOWERS } from '../config/towers';
-import { buildWaveDef, CHALLENGE_BOSSES, DIFFICULTIES, getFrenzy } from '../config/waves';
+import { AFFIXES, buildWaveDef, CHALLENGE_BOSSES, DIFFICULTIES, getFrenzy } from '../config/waves';
 import {
   AffixId,
   DamageType,
@@ -25,6 +25,7 @@ import {
   addSkyBolt,
   HURT_FLASH_REST,
   HURT_FLASH_TIME,
+  showWaveBanner,
   startUltFx,
   triggerHitStop,
   updateFeedback,
@@ -33,10 +34,12 @@ import { getGuidedTower, noteGuideAction, startGuide, updateGuide } from './guid
 import { LayoutMetrics } from './layout';
 import { createSeed, random, randomItem, shuffled } from './rng';
 import {
+  DamageSource,
   EnemyUnit,
   GroundHazard,
   HeroRuntime,
   ImpactEffect,
+  MatchDamageStats,
   Projectile,
   ProjectileKind,
   RuntimeState,
@@ -178,6 +181,35 @@ export function showToast(state: RuntimeState, text: string): void {
   state.toastTimer = 2.2;
 }
 
+function createEmptyDamageStats(): MatchDamageStats {
+  return {
+    hero: 0,
+    towers: {
+      arrow: 0,
+      cannon: 0,
+      ice: 0,
+      thunder: 0,
+      poison: 0,
+      barracks: 0,
+    },
+  };
+}
+
+function recordMatchDamage(state: RuntimeState, source: DamageSource, amount: number): void {
+  if (amount <= 0) return;
+  if (source === 'hero') state.damageStats.hero += amount;
+  else state.damageStats.towers[source] += amount;
+}
+
+function projectileDamageSource(p: Projectile): DamageSource {
+  if (p.fromHero) return 'hero';
+  if (p.kind === 'thunder_orb') return 'thunder';
+  if (p.kind === 'arrow' || p.kind === 'cannon' || p.kind === 'ice' || p.kind === 'poison') {
+    return p.kind;
+  }
+  return 'hero';
+}
+
 export function addFloater(
   state: RuntimeState,
   x: number,
@@ -187,10 +219,35 @@ export function addFloater(
   size = 13,
   outlined = false,
 ): void {
-  if (state.floaters.length >= 36) {
-    state.floaters.shift();
+  const list = state.floaters;
+  // 错位排布：同一区域短时间内连出多条飘字时，将旧飘字向上逐行推开避免重叠
+  const gapY = Math.max(17, Math.ceil(size * 1.25));
+  for (let pass = 0; pass < 4; pass++) {
+    let moved = false;
+    for (let i = 0; i < list.length; i++) {
+      const f = list[i];
+      if (f.age >= 0.65) continue;
+      if (Math.abs(f.x - x) < 62 && Math.abs(f.y - y) < gapY) {
+        f.y -= gapY - Math.max(0, y - f.y);
+        moved = true;
+      }
+    }
+    if (!moved) break;
   }
-  state.floaters.push({ x, y, text, color, size, outlined, age: 0, life: 0.9 });
+  // 二次确保旧飘字之间也不彼此叠压
+  for (let i = list.length - 1; i > 0; i--) {
+    const a = list[i];
+    for (let j = i - 1; j >= 0; j--) {
+      const b = list[j];
+      if (Math.abs(a.x - b.x) < 62 && Math.abs(a.y - b.y) < gapY) {
+        b.y = Math.min(b.y, a.y - gapY);
+      }
+    }
+  }
+  if (list.length >= 36) {
+    list.shift();
+  }
+  list.push({ x, y, text, color, size, outlined, age: 0, life: 0.9 });
 }
 
 const PARTICLE_POOL: RuntimeState['particles'] = [];
@@ -545,6 +602,7 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     floaters: [],
     damageNumbers: [],
     corpses: [],
+    waveBanner: null,
 
     cardStacks: {},
     pendingLevelUps: 0,
@@ -563,12 +621,15 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
       timer: 0,
       cooldownWaves: 0,
       bossHurtFlash: 0,
+      frontlineDanger: false,
+      dangerAlerted: false,
       lastResultNote: '第3波开启试炼秘境',
     },
     drag: null,
 
     kills: 0,
     challengesWon: 0,
+    damageStats: createEmptyDamageStats(),
     settlement: null,
     toastText: '',
     toastTimer: 0,
@@ -790,6 +851,7 @@ export function startNewMatch(
   state.floaters = [];
   state.damageNumbers = [];
   state.corpses = [];
+  state.waveBanner = null;
 
   state.cardStacks = {};
   state.pendingLevelUps = 0;
@@ -818,11 +880,14 @@ export function startNewMatch(
     timer: 0,
     cooldownWaves: 0,
     bossHurtFlash: 0,
+    frontlineDanger: false,
+    dangerAlerted: false,
     lastResultNote: '第3波开启试炼秘境',
   };
   state.drag = null;
   state.kills = 0;
   state.challengesWon = 0;
+  state.damageStats = createEmptyDamageStats();
   state.settlement = null;
 
   recalcHeroStats(state, 1);
@@ -1108,6 +1173,63 @@ export function getTowerLiveStats(
   };
 }
 
+export interface HeroBuildSummary {
+  heroName: string;
+  promotionName: string | null;
+  level: number;
+  atk: number;
+  hp: number;
+  maxHp: number;
+  interval: number;
+  critRate: number;
+  critMult: number;
+  blockCap: number;
+  refineLevel: number;
+  petName: string;
+  petAuraName: string;
+  petLevel: number;
+  sets: string[];
+  cards: Array<{ id: string; name: string; tag: string; accent: string; stacks: number; maxStacks: number }>;
+}
+
+/** Snapshot of the player's current hero stats, skill cards, sets and refine level for in-battle inspection. */
+export function getHeroBuildSummary(state: RuntimeState): HeroBuildSummary {
+  const hero = state.hero;
+  const def = HEROES[hero.id];
+  const promo = getPromotion(state);
+  const crit = getHeroCritProfile(state);
+  const pet = PETS[state.petId];
+  const sets: string[] = [];
+  if (hasEquipSet(state, 'zhenyue')) sets.push(EQUIP_SETS.zhenyue.name);
+  if (hasEquipSet(state, 'longfeng')) sets.push(EQUIP_SETS.longfeng.name);
+  const cards: HeroBuildSummary['cards'] = [];
+  for (const c of SKILL_CARDS) {
+    const stacks = state.cardStacks[c.id] || 0;
+    if (stacks > 0) {
+      cards.push({ id: c.id, name: c.name, tag: c.tag, accent: c.accent, stacks, maxStacks: c.maxStacks });
+    }
+  }
+  cards.sort((a, b) => b.stacks - a.stacks);
+  return {
+    heroName: def.name,
+    promotionName: promo ? promo.name : null,
+    level: hero.level,
+    atk: hero.atk,
+    hp: Math.max(0, Math.round(hero.hp)),
+    maxHp: Math.max(1, Math.round(hero.maxHp)),
+    interval: getHeroAttackInterval(state),
+    critRate: Math.min(1, crit.rate),
+    critMult: crit.mult,
+    blockCap: getHeroBlockCap(state),
+    refineLevel: state.refineLevel,
+    petName: pet.name,
+    petAuraName: pet.auraName,
+    petLevel: state.save.petLevels[state.petId] || 1,
+    sets,
+    cards,
+  };
+}
+
 export function switchHeroLane(state: RuntimeState, targetLane: number, L: LayoutMetrics): void {
   const clamped = Math.max(0, Math.min(2, targetLane));
   if (state.hero.lane !== clamped) {
@@ -1229,6 +1351,8 @@ export function startChallengeDuel(state: RuntimeState): boolean {
   state.challenge.bossAtkCooldown = 1.1;
   state.challenge.timer = boss.timeLimit;
   state.challenge.bossHurtFlash = 0;
+  state.challenge.frontlineDanger = false;
+  state.challenge.dangerAlerted = false;
 
   state.hero.inChallenge = true;
   state.hero.duelPoisonStacks = 0;
@@ -1248,6 +1372,8 @@ export function retreatFromChallenge(state: RuntimeState): void {
   if (!state.challenge.active) return;
   state.challenge.active = false;
   state.challenge.cooldownWaves = 1;
+  state.challenge.frontlineDanger = false;
+  state.challenge.dangerAlerted = false;
   state.challenge.lastResultNote = '已撤回守城（门票不退）';
   state.hero.inChallenge = false;
   state.hero.duelPoisonStacks = 0;
@@ -1269,7 +1395,7 @@ export function beginWaveCombat(state: RuntimeState, early = false, L?: LayoutMe
     const bonus = Math.max(4, Math.round(state.prepTimer * 2.5));
     state.gold += bonus;
     if (L) {
-      addFloater(state, L.W * 0.5, L.battleTop + 18, `提前开波 +${bonus}金`, PALETTE.goldDark, 14);
+      addFloater(state, L.W * 0.5, L.battleTop + 42, `提前开波 +${bonus}金`, PALETTE.goldDark, 14);
     }
   }
   state.subPhase = 'combat';
@@ -1306,6 +1432,67 @@ export function beginWaveCombat(state: RuntimeState, early = false, L?: LayoutMe
   state.spawnClock = 0;
   if (state.wave >= 3) {
     state.challenge.unlocked = true;
+  }
+
+  // 波次高潮非阻塞国风卷轴预警横幅（纯视觉反馈，不影响任何随机数或数值）
+  const waveAffixes = new Set<AffixId>();
+  for (const g of waveDef.groups) {
+    for (const a of g.affixes) waveAffixes.add(a);
+  }
+  const affixSummary =
+    waveAffixes.size > 0
+      ? `词缀：${Array.from(waveAffixes).map((a) => AFFIXES[a].name).join('/')}`
+      : '';
+  if (waveDef.isBoss) {
+    showWaveBanner(state, {
+      kind: 'boss',
+      title: `魔尊降临 · 第${state.wave}波`,
+      subtitle: affixSummary ? `${affixSummary} · 中路决战备好大招！` : '高血首领压阵中路 · 集中火力与大招！',
+      accent: PALETTE.coral,
+      iconSlot: 'boss_final',
+      life: 2.1,
+    });
+  } else if (frenzy.level === 1) {
+    showWaveBanner(state, {
+      kind: 'frenzy',
+      title: `无尽狂暴 · 第${state.wave}波`,
+      subtitle: '此后每波敌军血攻速逐层飙升 · 坚守到底！',
+      accent: PALETTE.hpDanger,
+      iconSlot: 'enemy_elite',
+      life: 2.0,
+    });
+  } else if (waveDef.isElite) {
+    const eliteGroup = waveDef.groups.find((g) => g.archetype === 'elite');
+    const skin = eliteGroup?.skin;
+    const eliteTitle =
+      skin === 'enemy_vanguard'
+        ? `铁甲先锋 · 第${state.wave}波`
+        : skin === 'enemy_twin'
+          ? `赤炎双子 · 第${state.wave}波`
+          : `精英魔将 · 第${state.wave}波`;
+    showWaveBanner(state, {
+      kind: 'elite',
+      title: eliteTitle,
+      subtitle: affixSummary ? `${affixSummary} · 击杀必掉稀有材料` : '精锐压境 · 击杀必掉稀有兵符材料',
+      accent: PALETTE.goldDark,
+      iconSlot: skin || 'enemy_elite',
+      life: 1.9,
+    });
+  } else if (state.wave > 1 && (state.wave - 1) % 5 === 0) {
+    const seasonIdx = Math.floor((state.wave - 1) / 5) % 3;
+    const seasonInfo: Array<[string, string, string]> = [
+      ['春谷重临 · 青翠蜀道', '花雨纷飞，整军再战新轮回', PALETTE.mintForest],
+      ['秋岭暮色 · 枫染剑阁', '落叶萧萧，魔潮攻势渐紧', PALETTE.coralDark],
+      ['寒峰雪关 · 飞雪守城', '严冬降临，魔尊决战将至', PALETTE.frostJade],
+    ];
+    const [sTitle, sSub, sAccent] = seasonInfo[seasonIdx];
+    showWaveBanner(state, {
+      kind: 'season',
+      title: sTitle,
+      subtitle: affixSummary ? `${sSub} · ${affixSummary}` : sSub,
+      accent: sAccent,
+      life: 1.8,
+    });
   }
   sfx.play('drum');
 }
@@ -1661,11 +1848,15 @@ function applyPoisonToEnemy(
   dpsPerStack: number,
   maxStacks = 6,
   corrode = false,
+  source: DamageSource = 'poison',
 ): void {
   if (stacks <= 0 || enemy.hp <= 0) return;
   enemy.poisonMaxStacks = Math.max(enemy.poisonMaxStacks, maxStacks);
   if (corrode) enemy.poisonCorrode = true;
   const effDps = Math.max(getBaselinePoisonDps(state.wave), dpsPerStack);
+  if (effDps >= enemy.poisonDpsPerStack || !enemy.poisonSource) {
+    enemy.poisonSource = source;
+  }
   enemy.poisonDpsPerStack = Math.max(enemy.poisonDpsPerStack, effDps);
   enemy.poisonStacks = Math.min(enemy.poisonMaxStacks, enemy.poisonStacks + stacks);
   enemy.poisonTimer = 4.2;
@@ -1713,7 +1904,7 @@ function triggerIceShatter(state: RuntimeState, enemy: EnemyUnit, L: LayoutMetri
         other.chillStacks = Math.min(3, other.chillStacks + 1);
         other.chillTimer = Math.max(other.chillTimer, 3.5);
       }
-      applyDamageToEnemy(state, other, dmg, 'magic', L, false, false, 1, 0, false);
+      applyDamageToEnemy(state, other, dmg, 'magic', L, false, false, 1, 0, false, 'ice');
     }
   }
 }
@@ -1814,6 +2005,7 @@ function applyDamageToEnemy(
   shieldBreak = 1,
   airBonus = 0,
   allowRuneTrigger = true,
+  source?: DamageSource,
 ): void {
   if (enemy.hp <= 0) return;
   let dmg = rawDmg;
@@ -1871,7 +2063,8 @@ function applyDamageToEnemy(
   }
 
   dmg = Math.max(1, Math.round(dmg));
-  const headY = enemy.y - (enemy.isBoss ? 34 : enemy.isElite ? 26 : 18);
+  recordMatchDamage(state, source || (fromHero ? 'hero' : 'arrow'), dmg);
+  const headY = Math.max(L.battleTop + 18, enemy.y - (enemy.isBoss ? 34 : enemy.isElite ? 26 : 18));
   addDamageNumber(state, enemy.uid, enemy.x, headY, dmg, { crit, fromHero, resisted });
   if (crit) sfx.play('crit');
 
@@ -2078,6 +2271,7 @@ function damageChallengeBoss(
     getCardStack(state, 'cm_6') * 0.26 +
     (hasEquip(state, 'fengyu_boots') ? 0.22 : 0);
   const dmg = Math.max(1, Math.round(rawDmg * trialMult));
+  recordMatchDamage(state, 'hero', dmg);
   state.challenge.bossHp -= dmg;
   state.challenge.bossHurtFlash = HURT_FLASH_TIME;
   const box = L.challengeBox;
@@ -2089,6 +2283,8 @@ function damageChallengeBoss(
     const boss = CHALLENGE_BOSSES[Math.min(CHALLENGE_BOSSES.length - 1, state.challenge.tierIndex)];
     state.challenge.active = false;
     state.challenge.cooldownWaves = 2;
+    state.challenge.frontlineDanger = false;
+    state.challenge.dangerAlerted = false;
     state.challenge.tierIndex = Math.min(CHALLENGE_BOSSES.length - 1, state.challenge.tierIndex + 1);
     state.hero.inChallenge = false;
     state.challengesWon += 1;
@@ -2225,6 +2421,7 @@ export function concludeMatch(
   state.phase = won ? 'won' : 'lost';
   state.battleModal = 'none';
   state.selectedTowerSlot = null;
+  state.waveBanner = null;
   state.drag = null;
   state.restartGuard = 0.55;
   state.trialHeroId = null;
@@ -2261,6 +2458,19 @@ export function concludeMatch(
     kills: state.kills,
     equipsCrafted: state.craftedEquips.length,
     challengesWon: state.challengesWon,
+    heroId: state.hero.id,
+    promotion: state.hero.promotion,
+    heroLevel: state.hero.level,
+    refineLevel: state.refineLevel,
+    heroDamage: Math.round(state.damageStats.hero),
+    towerDamage: {
+      arrow: Math.round(state.damageStats.towers.arrow),
+      cannon: Math.round(state.damageStats.towers.cannon),
+      ice: Math.round(state.damageStats.towers.ice),
+      thunder: Math.round(state.damageStats.towers.thunder),
+      poison: Math.round(state.damageStats.towers.poison),
+      barracks: Math.round(state.damageStats.towers.barracks),
+    },
   };
 
   sfx.play(won ? 'win' : 'lose');
@@ -2322,10 +2532,12 @@ export function updateSimulation(
     }
   }
   const floaters = state.floaters;
+  const floaterMinY = L.battleTop + 14;
   for (let i = floaters.length - 1; i >= 0; i--) {
     const f = floaters[i];
     f.age += rawDt;
-    f.y -= 32 * rawDt;
+    f.y = Math.max(floaterMinY, f.y - 32 * rawDt);
+    f.x = Math.max(30, Math.min(L.W - 30, f.x));
     if (f.age >= f.life) {
       const last = floaters.length - 1;
       if (i !== last) floaters[i] = floaters[last];
@@ -2352,7 +2564,7 @@ export function updateSimulation(
       effects.pop();
     }
   }
-  updateFeedback(state, rawDt);
+  updateFeedback(state, rawDt, L.battleTop + 14);
 
   if (state.phase !== 'playing' || state.adStartedAt !== null) return;
 
@@ -2592,10 +2804,29 @@ function updateHeroChallengeDuel(state: RuntimeState, dt: number, L: LayoutMetri
   if (ch.bossHurtFlash > 0) ch.bossHurtFlash = Math.max(0, ch.bossHurtFlash - dt);
   ch.timer -= dt;
 
+  // 正面战线危机监测：有敌军逼近城门 120px 内即触发挑战舱告急提醒
+  let danger = false;
+  const dangerY = L.gateY - 120;
+  for (let i = 0; i < state.enemies.length; i++) {
+    const e = state.enemies[i];
+    if (e.hp > 0 && e.y >= dangerY) {
+      danger = true;
+      break;
+    }
+  }
+  ch.frontlineDanger = danger;
+  if (danger && !ch.dangerAlerted) {
+    ch.dangerAlerted = true;
+    sfx.play('gateHurt');
+    haptics.pulse('heavy');
+    showToast(state, '⚠ 正面敌军逼近城门！点击撤回守城！');
+  }
+
   // 挑战门内毒影/淬毒持续毒伤结算
   if (hero.duelPoisonStacks > 0 && hero.duelPoisonTimer > 0) {
     hero.duelPoisonTimer -= dt;
     const dot = hero.duelPoisonStacks * hero.duelPoisonDps * dt;
+    recordMatchDamage(state, 'hero', dot);
     ch.bossHp -= dot;
     if (ch.bossHp <= 0) {
       damageChallengeBoss(state, 1, L);
@@ -2707,6 +2938,8 @@ function updateHeroChallengeDuel(state: RuntimeState, dt: number, L: LayoutMetri
   if (ch.active && ch.timer <= 0) {
     ch.active = false;
     ch.cooldownWaves = 1;
+    ch.frontlineDanger = false;
+    ch.dangerAlerted = false;
     ch.lastResultNote = '试炼超时未破，已退回守城';
     hero.inChallenge = false;
     hero.duelPoisonStacks = 0;
@@ -3077,7 +3310,19 @@ function castChainLightning(
     if (applyRuneDmg > 0) {
       applyRuneMarkToEnemy(curr, applyRuneDmg);
     }
-    applyDamageToEnemy(state, curr, Math.round(damage * Math.pow(0.88, b)), 'magic', L, fromHero, crit);
+    applyDamageToEnemy(
+      state,
+      curr,
+      Math.round(damage * Math.pow(0.88, b)),
+      'magic',
+      L,
+      fromHero,
+      crit,
+      1,
+      0,
+      true,
+      fromHero ? 'hero' : 'thunder',
+    );
 
     px = curr.x;
     py = curr.y;
@@ -3112,14 +3357,26 @@ function castChainLightning(
       age: 0,
       life: 0.18,
     });
-    applyDamageToEnemy(state, firstTarget, focusDmg, 'magic', L, fromHero, false);
+    applyDamageToEnemy(
+      state,
+      firstTarget,
+      focusDmg,
+      'magic',
+      L,
+      fromHero,
+      false,
+      1,
+      0,
+      true,
+      fromHero ? 'hero' : 'thunder',
+    );
   }
 
   // 5★雷坛天雷正法：第3击主目标降下高伤天雷与麻痹
   if (skyBoltDmg > 0 && firstTarget.hp > 0) {
     addSkyBolt(state, firstTarget.x, L.battleTop + 26, firstTarget.y + 4, PALETTE.gold);
     firstTarget.stunTimer = Math.max(firstTarget.stunTimer, 0.4);
-    applyDamageToEnemy(state, firstTarget, skyBoltDmg, 'magic', L, false, true);
+    applyDamageToEnemy(state, firstTarget, skyBoltDmg, 'magic', L, false, true, 1, 0, true, 'thunder');
   }
   sfx.play('thunder');
 }
@@ -3557,12 +3814,12 @@ function updateSoldiers(state: RuntimeState, dt: number, L: LayoutMetrics): void
             const dx = target.x - s.x;
             const dy = target.y - s.y;
             if (dx * dx + dy * dy <= 1024) {
-              applyDamageToEnemy(state, target, s.atk, 'physical', L, false);
+              applyDamageToEnemy(state, target, s.atk, 'physical', L, false, false, 1, 0, true, 'barracks');
               cleaved++;
             }
           }
         } else {
-          applyDamageToEnemy(state, foe, s.atk, 'physical', L, false);
+          applyDamageToEnemy(state, foe, s.atk, 'physical', L, false, false, 1, 0, true, 'barracks');
         }
       }
     } else {
@@ -3621,7 +3878,7 @@ function updateGroundHazards(state: RuntimeState, dt: number, L: LayoutMetrics):
               e.physVulnBonus = Math.max(e.physVulnBonus, h.applyPhysVuln);
             }
             if (h.applyStun > 0) e.stunTimer = Math.max(e.stunTimer, h.applyStun);
-            applyDamageToEnemy(state, e, h.damage, 'physical', L, false);
+            applyDamageToEnemy(state, e, h.damage, 'physical', L, false, false, 1, 0, true, 'cannon');
           }
         }
         sfx.play('cannon');
@@ -3909,6 +4166,7 @@ function applyProjectileEffects(
       p.poisonDpsPerStack,
       p.poisonMaxStacks,
       p.poisonCorrode,
+      p.fromHero ? 'hero' : 'poison',
     );
     if (p.canDetonatePoison && (alreadyMax || e.poisonStacks >= e.poisonMaxStacks)) {
       triggerPoisonDetonation(state, e, L);
@@ -3938,7 +4196,19 @@ function applyProjectileEffects(
     isCrit = true;
     dmg = Math.round(dmg * p.critMult);
   }
-  applyDamageToEnemy(state, e, dmg, p.damageType, L, p.fromHero, isCrit, p.shieldBreak, p.airBonus);
+  applyDamageToEnemy(
+    state,
+    e,
+    dmg,
+    p.damageType,
+    L,
+    p.fromHero,
+    isCrit,
+    p.shieldBreak,
+    p.airBonus,
+    true,
+    projectileDamageSource(p),
+  );
   return isCrit;
 }
 
@@ -4036,7 +4306,9 @@ function updateEnemies(
       if (e.poisonCorrode && e.poisonStacks >= e.poisonMaxStacks) {
         dps += Math.min(e.maxHp * 0.025, perStackDps * 3.5);
       }
-      e.hp -= dps * dt;
+      const poisonTick = dps * dt;
+      recordMatchDamage(state, e.poisonSource || 'poison', poisonTick);
+      e.hp -= poisonTick;
       if (e.hp <= 0) {
         handleEnemyDeath(state, e, L, false);
         state.enemies.splice(i, 1);
@@ -4140,6 +4412,11 @@ function updateEnemies(
             'physical',
             L,
             false,
+            false,
+            1,
+            0,
+            true,
+            'barracks',
           );
           if (e.hp <= 0) {
             state.enemies.splice(i, 1);
@@ -4240,6 +4517,10 @@ function damageCityGate(
     Math.round(baseDmg * getMatchDifficulty(state).gateMult * getFrenzy(state.wave).atk),
   );
   state.gateHp = Math.max(0, state.gateHp - dmg);
+  if (state.challenge.active) {
+    state.challenge.frontlineDanger = true;
+    state.challenge.dangerAlerted = true;
+  }
   state.shake = 0.22;
   sfx.play('gateHurt');
   haptics.pulse('medium');

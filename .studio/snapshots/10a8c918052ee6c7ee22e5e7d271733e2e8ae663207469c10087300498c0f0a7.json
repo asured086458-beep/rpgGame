@@ -1,0 +1,452 @@
+{
+  "schema": 1,
+  "assets": {
+    "hero": {
+      "slot": "hero",
+      "file": "assets/hero.svg",
+      "source": "template",
+      "appliedAt": "2026-12-25T13:34:42.172Z",
+      "license": "MIT (bundled template art, original to dsh-game-studio)",
+      "sha256": "87d09de0112c9ec3e63d28445335136476f76db69954dfa48dc38838a4ba8306"
+    },
+    "enemy": {
+      "slot": "enemy",
+      "file": "assets/enemy.svg",
+      "source": "template",
+      "appliedAt": "2026-12-25T13:34:42.172Z",
+      "license": "MIT (bundled template art, original to dsh-game-studio)",
+      "sha256": "13ea7eab8e55d672194a6fa59cc6298bb7f0a08c26b837262623a58cf9fb58f1"
+    },
+    "pickup": {
+      "slot": "pickup",
+      "file": "assets/pickup.svg",
+      "source": "template",
+      "appliedAt": "2026-12-25T13:34:42.172Z",
+      "license": "MIT (bundled template art, original to dsh-game-studio)",
+      "sha256": "2b0fb8f03e700b0703645ea3b78a5ce0ae5068fe2aa9f7ca9cc40b88b3dd213d"
+    },
+    "background": {
+      "slot": "background",
+      "file": "assets/background.svg",
+      "source": "template",
+      "appliedAt": "2026-12-25T13:34:42.172Z",
+      "license": "MIT (bundled template art, original to dsh-game-studio)",
+      "sha256": "0ca3d0b1c52a2ec8887b0c36a8b1c6ec397bc79666ce431b9543a8882f0be6d0"
+    },
+    "hero_shield": {
+      "slot": "hero_shield",
+      "file": "assets/hero_shield.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T14:14:18.178Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "ccd2b836df807fba9063c8dba95b7c2519d37dadcb992cc6697b3b378574bf2f",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/hero_shield.svg",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "hero_ranger": {
+      "slot": "hero_ranger",
+      "file": "assets/hero_ranger.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T14:14:18.180Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "fb807d1a619f865e165df6445f15528c3e114e13c2ed339f635cc73662799a24",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/hero_ranger.svg",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "hero_mage": {
+      "slot": "hero_mage",
+      "file": "assets/hero_mage.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T14:14:18.182Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "180f69416bfc86897c69e9de908ba61ffcfe6dc0b6e841034097e8329f369b6f",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/hero_mage.svg",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "tower_arrow": {
+      "slot": "tower_arrow",
+      "file": "assets/tower_arrow.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T14:14:18.183Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "fbc31b8c92ed10f9f87b9f3074c4ec8d8268182ba852e78a50472655a2b3e4e3",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/tower_arrow.svg",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "tower_cannon": {
+      "slot": "tower_cannon",
+      "file": "assets/tower_cannon.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T14:14:18.184Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "522cef5393e4201fba11d21be84c692c033c44574c37e344084625353d7581df",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/tower_cannon.svg",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "tower_ice": {
+      "slot": "tower_ice",
+      "file": "assets/tower_ice.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T14:14:18.186Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "9d75c9173e245f5fc208131d2e0fd990ba35130e9299820fe7d03474c598e19f",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/tower_ice.svg",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "tower_thunder": {
+      "slot": "tower_thunder",
+      "file": "assets/tower_thunder.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T14:14:18.187Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "5838322de27c734b6e16d97fa95cbde9a474ed8e3acc2396f99f933c864b26cb",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/tower_thunder.svg",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "tower_poison": {
+      "slot": "tower_poison",
+      "file": "assets/tower_poison.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T14:14:18.188Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "cdc0229d3b72f93c8e399de4487d3269f304ada93d4774793ce57d1e94a275ee",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/tower_poison.svg",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "tower_barracks": {
+      "slot": "tower_barracks",
+      "file": "assets/tower_barracks.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T14:14:18.190Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "9f728de0186bcf9bd27c681169ed2452ed119d36e8757ca30490ad6e3e22a13d",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/tower_barracks.svg",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "enemy_grunt": {
+      "slot": "enemy_grunt",
+      "file": "assets/enemy_grunt.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.815Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "113a13a7014295e8270483121c70a45b5afc8b7b6234e91e881bca42193dc2a7",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/enemy_grunt.png",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "boss_trial": {
+      "slot": "boss_trial",
+      "file": "assets/boss_trial.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T14:14:18.193Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "ea583c35eab87309119b6e62ccf60d532082959b5a7eafbe743952353ee38140",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/boss_trial.svg",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "boss_final": {
+      "slot": "boss_final",
+      "file": "assets/boss_final.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.836Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "c7855afbd36389a3c62232bb7fd347d937a39aade76b617808dc2ab25b856142",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/boss_final.png",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "promo_mingwang": {
+      "slot": "promo_mingwang",
+      "file": "assets/promo_mingwang.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T23:54:22.692Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "a328b891ac86bb802620e3598bddb32c7a2d678f96368a6e6a86a2cddcf111f0"
+    },
+    "promo_liedi": {
+      "slot": "promo_liedi",
+      "file": "assets/promo_liedi.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T23:54:22.698Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "cfc78e768b25cac2866890aa9ae811b5d8d5dbb161a0100979482855628ac00d"
+    },
+    "promo_zhuifeng": {
+      "slot": "promo_zhuifeng",
+      "file": "assets/promo_zhuifeng.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T23:54:22.701Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "4fcb849f2a5afdac72f2892aa3d96c4a3e1a1f0db8b4516ba89ee87f858a6afe"
+    },
+    "promo_duying": {
+      "slot": "promo_duying",
+      "file": "assets/promo_duying.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T23:54:22.704Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "53ea66efb40c5dbaa29f4dd0d0b5b6d5555d8e2b6872c522a68d2680c43067ab"
+    },
+    "promo_leifa": {
+      "slot": "promo_leifa",
+      "file": "assets/promo_leifa.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T23:54:22.716Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "2eeddd78cc85733b1d281f9be1e29286217c10aee7a3dc8c8d037d526bc1496f"
+    },
+    "promo_bingpo": {
+      "slot": "promo_bingpo",
+      "file": "assets/promo_bingpo.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T23:54:22.718Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "798616c006135ef81dd2821b48182f0853e5e1d06307c6eed84967f2b87f22cc"
+    },
+    "pet_qilin": {
+      "slot": "pet_qilin",
+      "file": "assets/pet_qilin.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T23:54:22.719Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "cae1db02c46cc72a1f3ff795c034e7eb5154205261a4cb231d185dff6c7a7a0a"
+    },
+    "pet_xuanwu": {
+      "slot": "pet_xuanwu",
+      "file": "assets/pet_xuanwu.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T23:54:22.720Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "189993f7664d547aabcaa2112131c990e153022fe60dbf1ce4c84804eb076464"
+    },
+    "pet_baihu": {
+      "slot": "pet_baihu",
+      "file": "assets/pet_baihu.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T23:54:22.720Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "371a8ab3e55c0c0523d11f9a2c4646517aceeeafa45453d65d4e3477cc561c05"
+    },
+    "soldier_guard": {
+      "slot": "soldier_guard",
+      "file": "assets/soldier_guard.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.812Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "2e7ec505a4acbfc8445f14f1cdb2b311fac86993c0d2bbb44d8f1570feb16000",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/soldier_guard.png",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "soldier_elite": {
+      "slot": "soldier_elite",
+      "file": "assets/soldier_elite.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.814Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "4b9d118e64a9a6786c11526a280d4a8f61c948bb9ff308a7d2dbb25f2bbcf0ae",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/soldier_elite.png",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "enemy_runner": {
+      "slot": "enemy_runner",
+      "file": "assets/enemy_runner.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.817Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "2fa9d4bf103cd0a1ded23ffbb25e87efa618a67353561ed5a74294495302f2f4",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/enemy_runner.png",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "enemy_brute": {
+      "slot": "enemy_brute",
+      "file": "assets/enemy_brute.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.819Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "4de94a65f5b37d653c08b59c1ef2e21b8f46bc5dedc2d0c047159a470f487eed",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/enemy_brute.png",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "enemy_flyer": {
+      "slot": "enemy_flyer",
+      "file": "assets/enemy_flyer.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.820Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "702485f1736c069ceecdf6cf5a55af526fcac8bb11b585a4c4d5be094a056b88",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/enemy_flyer.png",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "enemy_shaman": {
+      "slot": "enemy_shaman",
+      "file": "assets/enemy_shaman.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.821Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "429d875cf3352a12f3872296327e635062b7a6f18b1dcb6390c8fe7a64f00ee9",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/enemy_shaman.png",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "enemy_elite": {
+      "slot": "enemy_elite",
+      "file": "assets/enemy_elite.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.823Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "cef8b184e9c7537fd460a303ca13db6a51ba77ba3b222e15ccddefe44eb36a37",
+      "basedOn": {
+        "source": "edited",
+        "file": "assets/enemy_elite.png",
+        "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on."
+      }
+    },
+    "enemy_vanguard": {
+      "slot": "enemy_vanguard",
+      "file": "assets/enemy_vanguard.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T03:40:00.000Z",
+      "license": "Derived from assets-master/enemy_elite_sheet.png by scripts/make-elite-variants.mjs (new colors, painted flags); its terms follow that image.",
+      "sha256": "8b5aa70719a9c4f69ce461d618f2297d2954b0e612986e5e9e24a76856f74ce1"
+    },
+    "enemy_twin": {
+      "slot": "enemy_twin",
+      "file": "assets/enemy_twin.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T03:40:00.000Z",
+      "license": "Derived from assets-master/enemy_elite_sheet.png by scripts/make-elite-variants.mjs (new colors, painted flags and flames); its terms follow that image.",
+      "sha256": "ca3744576688430d07155c75b97199fb446f50944cafb6dc0a2c0fb333c689a0"
+    },
+    "boss_qiongqi": {
+      "slot": "boss_qiongqi",
+      "file": "assets/boss_qiongqi.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T23:54:22.723Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "2448e0920f2f010d4ef42a3d085a68cf3e20a1d44978d377933f298813604446"
+    },
+    "boss_taotie": {
+      "slot": "boss_taotie",
+      "file": "assets/boss_taotie.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T23:54:22.723Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "5a7a067036c685eec727f881cb7d1d5c1330cc6a150f440d5e8906497bd623cf"
+    },
+    "boss_hundun": {
+      "slot": "boss_hundun",
+      "file": "assets/boss_hundun.png",
+      "source": "edited",
+      "appliedAt": "2026-12-25T23:54:22.724Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "1ec133cd4c2c5204ad8450321fdbd265ba694145d4d89373a3d149effded10ea"
+    },
+    "proj_arrow": {
+      "slot": "proj_arrow",
+      "file": "assets/proj_arrow.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.842Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "ecdedf97b8700cea03d3c7d2a975f6904213f1463d2fc0d62789999e79b07d59"
+    },
+    "proj_cannon": {
+      "slot": "proj_cannon",
+      "file": "assets/proj_cannon.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.844Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "ea1f6737c4ab25b93ae05772e0398696ae8aa1b44f9ddd2ce9db67e3481faf5c"
+    },
+    "proj_ice": {
+      "slot": "proj_ice",
+      "file": "assets/proj_ice.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.844Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "8c226cb6458de823843aab65f161f3d4f5de90ef9fd4727faf32fc7854abfd71"
+    },
+    "proj_thunder": {
+      "slot": "proj_thunder",
+      "file": "assets/proj_thunder.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.844Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "dbc4449485ea017ae3d4701a102d81652f40ef714782d1b08b7ab7ef7d7c3a04"
+    },
+    "proj_poison": {
+      "slot": "proj_poison",
+      "file": "assets/proj_poison.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.844Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "28e918ee4806322e11db9405e34010867481da8cc50c225b5d5b12aba527f602"
+    },
+    "proj_talisman": {
+      "slot": "proj_talisman",
+      "file": "assets/proj_talisman.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.845Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "3467f4bfe405fbc59fdd301105bd94a0c20a112370dfbfcb6eccf44e57c9b298"
+    },
+    "proj_venom_dagger": {
+      "slot": "proj_venom_dagger",
+      "file": "assets/proj_venom_dagger.png",
+      "source": "edited",
+      "appliedAt": "2026-12-26T00:21:30.845Z",
+      "license": "Changed inside this project (by hand or by the agent) after it was recorded; its terms follow the project and whatever it was based on.",
+      "sha256": "c75964b3be1b08175dabe18cd5e26b49d509ea2ff8e0d161e807b22ec701d321"
+    }
+  }
+}

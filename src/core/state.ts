@@ -94,6 +94,7 @@ export interface EnemyUnit {
   poisonDpsPerStack: number;
   poisonMaxStacks: number;
   poisonCorrode: boolean;
+  poisonSource?: DamageSource;
   poisonDetonateCd: number;
   vulnTimer: number;
   vulnBonus: number;
@@ -252,6 +253,23 @@ export interface Particle {
   life: number;
 }
 
+export type DamageSource = 'hero' | TowerId;
+
+export interface MatchDamageStats {
+  hero: number;
+  towers: Record<TowerId, number>;
+}
+
+export interface WaveBanner {
+  kind: 'boss' | 'elite' | 'season' | 'frenzy';
+  title: string;
+  subtitle: string;
+  accent: string;
+  iconSlot?: string;
+  age: number;
+  life: number;
+}
+
 export interface Floater {
   x: number;
   y: number;
@@ -356,6 +374,8 @@ export interface ChallengeState {
   timer: number;
   cooldownWaves: number;
   bossHurtFlash: number;
+  frontlineDanger: boolean;
+  dangerAlerted: boolean;
   lastResultNote: string;
 }
 
@@ -391,6 +411,12 @@ export interface SettlementSummary {
   kills: number;
   equipsCrafted: number;
   challengesWon: number;
+  heroId: HeroId;
+  promotion: PromotionId | null;
+  heroLevel: number;
+  refineLevel: number;
+  heroDamage: number;
+  towerDamage: Record<TowerId, number>;
 }
 
 export interface RuntimeState {
@@ -400,7 +426,7 @@ export interface RuntimeState {
   titleModal: TitleModal;
   battleModal: BattleModal;
   codexTab: 'equip' | 'tower';
-  affixTab: 'affix' | 'tower';
+  affixTab: 'affix' | 'tower' | 'build';
   selectedTowerSlot: number | null;
   modalGuard: number;
   restartGuard: number;
@@ -459,6 +485,7 @@ export interface RuntimeState {
   floaters: Floater[];
   damageNumbers: DamageNumber[];
   corpses: Corpse[];
+  waveBanner: WaveBanner | null;
 
   // 养成构筑（局内）
   cardStacks: Record<string, number>;
@@ -474,6 +501,7 @@ export interface RuntimeState {
   // 统计
   kills: number;
   challengesWon: number;
+  damageStats: MatchDamageStats;
   settlement: SettlementSummary | null;
   toastText: string;
   toastTimer: number;

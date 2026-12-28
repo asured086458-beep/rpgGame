@@ -1,4 +1,4 @@
-import { EnemyUnit, RuntimeState } from './state';
+import { EnemyUnit, RuntimeState, WaveBanner } from './state';
 
 /** How long the picture of each ultimate lasts; the mage's storm goes on as long as it strikes. */
 const ULT_FX_LIFE = { shield: 1.7, ranger: 2, mage: 1.6 };
@@ -132,8 +132,17 @@ export function addSkyBolt(state: RuntimeState, x: number, top: number, y: numbe
   state.arcs.push({ points, branch, color, age: 0, life: 0.26 });
 }
 
+/** Shows a non-blocking scroll banner at the top of the battlefield for major wave moments. */
+export function showWaveBanner(state: RuntimeState, banner: Omit<WaveBanner, 'age'>): void {
+  state.waveBanner = { ...banner, age: 0 };
+}
+
 /** Ages the purely visual feedback; runs even while combat is frozen or paused. */
-export function updateFeedback(state: RuntimeState, rawDt: number): void {
+export function updateFeedback(state: RuntimeState, rawDt: number, minY = 0): void {
+  if (state.waveBanner) {
+    state.waveBanner.age += rawDt;
+    if (state.waveBanner.age >= state.waveBanner.life) state.waveBanner = null;
+  }
   if (state.ultFxRest > 0) state.ultFxRest = Math.max(0, state.ultFxRest - rawDt);
   const ultFx = state.ultFx;
   for (let i = ultFx.length - 1; i >= 0; i--) {
@@ -146,7 +155,7 @@ export function updateFeedback(state: RuntimeState, rawDt: number): void {
   for (let i = dmgList.length - 1; i >= 0; i--) {
     const d = dmgList[i];
     d.age += rawDt;
-    d.y -= (d.crit ? 26 : 34) * rawDt;
+    d.y = Math.max(minY, d.y - (d.crit ? 26 : 34) * rawDt);
     if (d.age >= d.life) {
       const last = dmgList.length - 1;
       if (i !== last) dmgList[i] = dmgList[last];

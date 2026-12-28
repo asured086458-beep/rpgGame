@@ -24,6 +24,7 @@ import {
   getAbandonMerit,
   getCraftableEquips,
   getCurrentSummonCost,
+  getHeroBuildSummary,
   getHeroTowerBuffForSlot,
   getRefineCost,
   getSellRefundRatio,
@@ -34,7 +35,13 @@ import {
 import { formatAmount } from '../core/feedback';
 import { LayoutMetrics, Rect } from '../core/layout';
 import { DamageNumber, EnemyUnit, RuntimeState } from '../core/state';
-import { AffixId, EquipId, HeroId, PetId, PromotionId } from '../types';
+import { AffixId, EquipId, HeroId, PetId, PromotionId, TowerId } from '../types';
+import {
+  drawSeasonAtmosphere,
+  drawTowerTacticalOverlay,
+  drawWaveBanner,
+  findHoveredTowerSlot,
+} from './atmosphere';
 import {
   bakeHudIconAtlas,
   drawBarracksSoldier,
@@ -1123,7 +1130,7 @@ function renderBattleScreen(
   fitFont(g, `${state.gold}金 (+${interest}息)`, 12, 124, 'bold');
   g.fillText(`${state.gold}金 (+${interest}息)`, hudCard.x + hudCard.w - 10, hudCard.y + 15);
 
-  // Row 2: 英雄等级经验条 + 觉醒标签 + 灵兽光环
+  // Row 2: 英雄等级经验条 + 觉醒标签 + 构筑直达 + 灵兽光环（整行可点击查看当前构筑）
   const hero = state.hero;
   const heroDef = HEROES[hero.id];
   const promoObj = hero.promotion
@@ -1134,10 +1141,10 @@ function renderBattleScreen(
     : `Lv.${hero.level} ${heroDef.name}(10级觉醒)`;
   g.fillStyle = PALETTE.woodDark;
   g.textAlign = 'left';
-  fitFont(g, lvLabel, 10.5, 138, 'bold');
+  fitFont(g, lvLabel, 10.5, 128, 'bold');
   g.fillText(lvLabel, hudCard.x + 10, hudCard.y + 37);
 
-  const expBar: Rect = { x: hudCard.x + 150, y: hudCard.y + 31, w: 120, h: 11 };
+  const expBar: Rect = { x: hudCard.x + 140, y: hudCard.y + 31, w: 94, h: 11 };
   g.fillStyle = PALETTE.canvasDeep;
   roundRectPath(g, expBar.x, expBar.y, expBar.w, expBar.h, 5);
   g.fill();
@@ -1146,14 +1153,32 @@ function renderBattleScreen(
   roundRectPath(g, expBar.x + 1, expBar.y + 1, (expBar.w - 2) * expRatio, expBar.h - 2, 4);
   g.fill();
 
+  const buildTag: Rect = { x: hudCard.x + 239, y: hudCard.y + 28, w: 46, h: 17 };
+  g.fillStyle = PALETTE.goldSoft;
+  g.strokeStyle = PALETTE.wood;
+  g.lineWidth = 1.2;
+  roundRectPath(g, buildTag.x, buildTag.y, buildTag.w, buildTag.h, 5);
+  g.fill();
+  g.stroke();
+  g.fillStyle = PALETTE.ink;
+  g.textAlign = 'center';
+  fitFont(g, '构筑▸', 9.5, buildTag.w - 4, 'bold', 8.5);
+  g.fillText('构筑▸', buildTag.x + buildTag.w * 0.5, buildTag.y + 9);
+
   g.fillStyle = PALETTE.mintForest;
   g.textAlign = 'right';
-  fitFont(g, PETS[state.petId].auraName, 10.5, 92, 'bold');
-  g.fillText(PETS[state.petId].auraName, hudCard.x + hudCard.w - 10, hudCard.y + 37);
+  fitFont(g, PETS[state.petId].auraName, 10, 78, 'bold');
+  g.fillText(PETS[state.petId].auraName, hudCard.x + hudCard.w - 8, hudCard.y + 37);
+
+  hits.push({
+    rect: { x: hudCard.x + 4, y: hudCard.y + 25, w: hudCard.w - 8, h: 25 },
+    action: 'open_build_modal',
+  });
 
   // 3. Valley, roads, spawn gates and tower plinths
   drawFieldScene(g, L, state.wave);
   drawUltGround(g, state, L);
+  drawTowerTacticalOverlay(g, state, L, nowSec);
 
   for (let lane = 0; lane < 3; lane++) {
     const cx = L.laneCenters[lane];
@@ -1182,11 +1207,13 @@ function renderBattleScreen(
   // 4. 绘制 4×3 = 12 个夹道固定塔位与防御塔
   const draggingTower =
     state.drag && state.drag.kind === 'tower' ? state.towers[state.drag.fromSlotIndex] : null;
+  const hoveredSlot = draggingTower ? findHoveredTowerSlot(state, L) : null;
 
   for (const slot of L.towerSlots) {
     const inst = state.towers[slot.index];
     const isDragOrigin =
       state.drag && state.drag.kind === 'tower' && state.drag.fromSlotIndex === slot.index;
+    const isHoverTarget = !!hoveredSlot && hoveredSlot.index === slot.index;
     const canMergeHere =
       draggingTower &&
       !isDragOrigin &&
@@ -1198,7 +1225,21 @@ function renderBattleScreen(
     if (canMergeHere) {
       g.fillStyle = PALETTE.goldSoft;
       g.strokeStyle = PALETTE.coral;
-      g.lineWidth = 2.6;
+      g.lineWidth = isHoverTarget ? 3.2 : 2.6;
+      roundRectPath(g, slot.x, slot.y, slot.w, slot.h, 8);
+      g.fill();
+      g.stroke();
+    } else if (isHoverTarget && !inst) {
+      g.fillStyle = 'rgba(168, 216, 176, 0.45)';
+      g.strokeStyle = PALETTE.mintForest;
+      g.lineWidth = 2.4;
+      roundRectPath(g, slot.x, slot.y, slot.w, slot.h, 8);
+      g.fill();
+      g.stroke();
+    } else if (isHoverTarget && inst) {
+      g.fillStyle = 'rgba(255, 232, 168, 0.45)';
+      g.strokeStyle = PALETTE.goldDark;
+      g.lineWidth = 2.4;
       roundRectPath(g, slot.x, slot.y, slot.w, slot.h, 8);
       g.fill();
       g.stroke();
@@ -1218,10 +1259,19 @@ function renderBattleScreen(
     }
 
     if (!inst) {
-      g.fillStyle = slot.coveredLanes.length === 2 ? PALETTE.wood : PALETTE.slateDark;
+      g.fillStyle = isHoverTarget
+        ? PALETTE.mintForest
+        : slot.coveredLanes.length === 2
+          ? PALETTE.wood
+          : PALETTE.slateDark;
       g.textAlign = 'center';
-      fitFont(g, slot.coveredLanes.length === 2 ? '双道位' : '单道位', 9.5, slot.w - 6, '600');
-      g.fillText(slot.coveredLanes.length === 2 ? '双道位' : '单道位', slot.cx, slot.cy + 1);
+      const emptyLabel = isHoverTarget
+        ? '放此处'
+        : slot.coveredLanes.length === 2
+          ? '双道位'
+          : '单道位';
+      fitFont(g, emptyLabel, isHoverTarget ? 10.5 : 9.5, slot.w - 6, isHoverTarget ? 'bold' : '600');
+      g.fillText(emptyLabel, slot.cx, slot.cy + 1);
       continue;
     }
 
@@ -1273,6 +1323,11 @@ function renderBattleScreen(
       g.fillStyle = PALETTE.coral;
       fitFont(g, '合升星!', 10, slot.w - 4, 'bold');
       g.fillText('合升星!', slot.cx, slot.y + 9);
+    } else if (isHoverTarget) {
+      g.textAlign = 'center';
+      g.fillStyle = PALETTE.goldDark;
+      fitFont(g, '换位', 10, slot.w - 4, 'bold');
+      g.fillText('换位', slot.cx, slot.y + 9);
     }
     g.globalAlpha = 1;
   }
@@ -1545,6 +1600,7 @@ function renderBattleScreen(
     g.restore();
   }
   drawUltAir(g, state, L, nowSec);
+  drawSeasonAtmosphere(g, state, L, nowSec);
 
   // 备战期“提前开波”战鼓按钮
   if (state.subPhase === 'prep') {
@@ -1673,6 +1729,7 @@ function renderBattleScreen(
     g.fillText(f.text, f.x, f.y);
     g.restore();
   }
+  drawWaveBanner(g, state, L, sprites);
   drawUltBanner(g, state, L, sprites);
 
   // 13. 局内模态弹窗（升级三选一 / 10级流派觉醒二选一 / 配方图鉴 / 词缀情报 / 暂停 / 城门复活）
@@ -1762,22 +1819,51 @@ function renderChallengeCabin(
   const box = L.challengeBox;
   const ch = state.challenge;
   const boss = CHALLENGE_BOSSES[Math.min(CHALLENGE_BOSSES.length - 1, ch.tierIndex)];
+  const inDanger = ch.active && ch.frontlineDanger;
+  const dangerPulse = inDanger ? 0.5 + 0.5 * Math.sin(nowSec * 11) : 0;
 
   drawToyCard(
     g,
     box,
-    ch.active ? PALETTE.goldSoft : PALETTE.creamSoft,
-    ch.active ? PALETTE.coral : PALETTE.wood,
+    inDanger ? (dangerPulse > 0.5 ? '#FFE0D4' : PALETTE.goldSoft) : ch.active ? PALETTE.goldSoft : PALETTE.creamSoft,
+    inDanger ? PALETTE.hpDanger : ch.active ? PALETTE.coral : PALETTE.wood,
     10,
     2,
   );
 
   if (ch.active) {
+    if (inDanger) {
+      g.save();
+      g.strokeStyle = PALETTE.hpDanger;
+      g.globalAlpha = 0.45 + dangerPulse * 0.55;
+      g.lineWidth = 2.6;
+      roundRectPath(g, box.x - 1, box.y - 1, box.w + 2, box.h + 2, 11);
+      g.stroke();
+      g.restore();
+    }
+
     // 实时微缩单挑擂台
-    g.fillStyle = PALETTE.coralDark;
+    g.fillStyle = inDanger ? PALETTE.hpDanger : PALETTE.coralDark;
     g.textAlign = 'left';
-    fitFont(g, `单挑${boss.name} (${ch.timer.toFixed(1)}s)`, 11, box.w - 16, 'bold');
+    fitFont(
+      g,
+      `单挑${boss.name} (${ch.timer.toFixed(1)}s)`,
+      11,
+      inDanger ? box.w - 80 : box.w - 16,
+      'bold',
+    );
     g.fillText(`单挑${boss.name} (${ch.timer.toFixed(1)}s)`, box.x + 8, box.y + 13);
+
+    if (inDanger) {
+      const pill: Rect = { x: box.x + box.w - 72, y: box.y + 4, w: 66, h: 16 };
+      g.fillStyle = dangerPulse > 0.4 ? PALETTE.hpDanger : PALETTE.coral;
+      roundRectPath(g, pill.x, pill.y, pill.w, pill.h, 5);
+      g.fill();
+      g.fillStyle = PALETTE.creamSoft;
+      g.textAlign = 'center';
+      fitFont(g, '⚠正面告急', 9.5, pill.w - 4, 'bold', 8.5);
+      g.fillText('⚠正面告急', pill.x + pill.w * 0.5, pill.y + 8.5);
+    }
 
     // Boss 血条
     const ratioRect: Rect = { x: box.x + 8, y: box.y + 22, w: box.w - 16, h: 7 };
@@ -1819,11 +1905,19 @@ function renderChallengeCabin(
     });
     g.restore();
 
-    drawToyButton(g, hits, L.btnChallengeAction, '撤回守城 (弃票救家)', 'retreat_challenge', {
-      fill: PALETTE.wood,
-      fontSize: 11.5,
-      radius: 7,
-    });
+    drawToyButton(
+      g,
+      hits,
+      L.btnChallengeAction,
+      inDanger ? '⚠ 速撤守城 (救家!)' : '撤回守城 (弃票救家)',
+      'retreat_challenge',
+      {
+        fill: inDanger ? (dangerPulse > 0.5 ? PALETTE.hpDanger : PALETTE.coral) : PALETTE.wood,
+        fontSize: 11.5,
+        radius: 7,
+        badgeDot: inDanger,
+      },
+    );
     return;
   }
 
@@ -2167,22 +2261,18 @@ function renderBattleModal(
   }
 
   if (state.battleModal === 'affix') {
-    const card: Rect = { x: 14, y: L.hudTop + 12, w: L.W - 28, h: Math.min(486, L.safeBottom - L.hudTop - 24) };
+    const card: Rect = { x: 14, y: L.hudTop + 12, w: L.W - 28, h: Math.min(492, L.safeBottom - L.hudTop - 24) };
     drawToyCard(g, card, PALETTE.cream, PALETTE.woodDark, 14, 5);
     g.fillStyle = PALETTE.ink;
     g.textAlign = 'left';
-    fitFont(
-      g,
-      state.affixTab === 'tower' ? '六大机关塔特性（1★/3★/5★）' : '敌军七大词缀克制图鉴',
-      14.5,
-      card.w - 84,
-      'bold',
-    );
-    g.fillText(
-      state.affixTab === 'tower' ? '六大机关塔特性（1★/3★/5★）' : '敌军七大词缀克制图鉴',
-      card.x + 14,
-      card.y + 24,
-    );
+    const heading =
+      state.affixTab === 'tower'
+        ? '六大机关塔特性（1★/3★/5★）'
+        : state.affixTab === 'build'
+          ? '本局实时构筑与战力总览'
+          : '敌军七大词缀克制图鉴';
+    fitFont(g, heading, 14.5, card.w - 84, 'bold');
+    g.fillText(heading, card.x + 14, card.y + 24);
     drawToyButton(
       g,
       hits,
@@ -2193,39 +2283,44 @@ function renderBattleModal(
     );
 
     const tabY = card.y + 44;
-    const tabW = (card.w - 28) * 0.5;
-    drawToyButton(
-      g,
-      hits,
-      { x: card.x + 10, y: tabY, w: tabW, h: 28 },
-      '敌军词缀',
-      'set_affix_tab',
-      {
-        payload: 'affix',
-        fill: state.affixTab === 'affix' ? PALETTE.coral : PALETTE.canvas,
-        textColor: state.affixTab === 'affix' ? PALETTE.creamSoft : PALETTE.ink,
-        fontSize: 12,
-        radius: 8,
-      },
-    );
-    drawToyButton(
-      g,
-      hits,
-      { x: card.x + 18 + tabW, y: tabY, w: tabW, h: 28 },
-      '机关塔特性',
-      'set_affix_tab',
-      {
-        payload: 'tower',
-        fill: state.affixTab === 'tower' ? PALETTE.coral : PALETTE.canvas,
-        textColor: state.affixTab === 'tower' ? PALETTE.creamSoft : PALETTE.ink,
-        fontSize: 12,
-        radius: 8,
-      },
-    );
+    const tabGap = 6;
+    const tabW = (card.w - 20 - tabGap * 2) / 3;
+    const tabs: Array<{ id: 'affix' | 'tower' | 'build'; label: string }> = [
+      { id: 'affix', label: '敌军词缀' },
+      { id: 'tower', label: '机关塔' },
+      { id: 'build', label: '当前构筑' },
+    ];
+    tabs.forEach((tab, idx) => {
+      const active = state.affixTab === tab.id;
+      drawToyButton(
+        g,
+        hits,
+        { x: card.x + 10 + idx * (tabW + tabGap), y: tabY, w: tabW, h: 28 },
+        tab.label,
+        'set_affix_tab',
+        {
+          payload: tab.id,
+          fill: active ? PALETTE.coral : PALETTE.canvas,
+          textColor: active ? PALETTE.creamSoft : PALETTE.ink,
+          fontSize: 11.5,
+          radius: 8,
+        },
+      );
+    });
 
     if (state.affixTab === 'tower') {
       renderTowerCodexList(
         g,
+        { x: card.x + 10, y: tabY + 36, w: card.w - 20, h: card.h - 86 },
+        sprites,
+      );
+      return;
+    }
+
+    if (state.affixTab === 'build') {
+      renderBuildOverview(
+        g,
+        state,
         { x: card.x + 10, y: tabY + 36, w: card.w - 20, h: card.h - 86 },
         sprites,
       );
@@ -2370,6 +2465,153 @@ function renderBattleModal(
   });
 }
 
+function renderBuildOverview(
+  g: CanvasRenderingContext2D,
+  state: RuntimeState,
+  area: Rect,
+  sprites: SpriteMap,
+): void {
+  const b = getHeroBuildSummary(state);
+  const heroDef = HEROES[state.hero.id];
+  const heroSlot =
+    state.hero.promotion && sprites[`promo_${state.hero.promotion}`]
+      ? `promo_${state.hero.promotion}`
+      : heroDef.slotKey;
+
+  // 1. 英雄战力摘要卡
+  const heroBox: Rect = { x: area.x, y: area.y, w: area.w, h: 90 };
+  drawToyCard(g, heroBox, PALETTE.creamSoft, PALETTE.wood, 10, 2);
+
+  g.save();
+  g.translate(heroBox.x + 34, heroBox.y + 46);
+  drawCharacterSlot(g, heroSlot, 54, sprites[heroSlot] || null, {
+    promotion: state.hero.promotion,
+  });
+  g.restore();
+
+  const tx = heroBox.x + 68;
+  const tw = heroBox.w - 76;
+  g.textAlign = 'left';
+  g.textBaseline = 'middle';
+
+  g.fillStyle = PALETTE.ink;
+  const nameLine = b.promotionName
+    ? `Lv.${b.level} ${b.promotionName}（${b.heroName}）`
+    : `Lv.${b.level} ${b.heroName}（10级觉醒）`;
+  fitFont(g, nameLine, 13, tw, 'bold');
+  g.fillText(nameLine, tx, heroBox.y + 18);
+
+  const aps = (1 / Math.max(0.1, b.interval)).toFixed(2);
+  g.fillStyle = PALETTE.woodDark;
+  fitFont(g, `攻击 ${b.atk} · 攻速 ${aps}/s · 生命 ${b.hp}/${b.maxHp}`, 11, tw, '600');
+  g.fillText(`攻击 ${b.atk} · 攻速 ${aps}/s · 生命 ${b.hp}/${b.maxHp}`, tx, heroBox.y + 39);
+
+  fitFont(
+    g,
+    `暴击 ${Math.round(b.critRate * 100)}% (×${b.critMult.toFixed(2)}) · 阻挡 ${b.blockCap}`,
+    11,
+    tw,
+    '600',
+  );
+  g.fillText(
+    `暴击 ${Math.round(b.critRate * 100)}% (×${b.critMult.toFixed(2)}) · 阻挡 ${b.blockCap}`,
+    tx,
+    heroBox.y + 57,
+  );
+
+  g.fillStyle = PALETTE.mintForest;
+  const refineTxt = b.refineLevel > 0 ? ` · 塔精锻+${b.refineLevel}(+${b.refineLevel * 18}%)` : '';
+  fitFont(g, `灵兽：${b.petName} Lv.${b.petLevel} [${b.petAuraName}]${refineTxt}`, 10.5, tw, 'bold');
+  g.fillText(`灵兽：${b.petName} Lv.${b.petLevel} [${b.petAuraName}]${refineTxt}`, tx, heroBox.y + 75);
+
+  // 2. 已锻造兵符与激活套装
+  const eqBox: Rect = { x: area.x, y: heroBox.y + heroBox.h + 8, w: area.w, h: 66 };
+  drawToyCard(g, eqBox, PALETTE.creamSoft, PALETTE.woodLight, 9, 1);
+
+  g.fillStyle = PALETTE.ink;
+  const setStr = b.sets.length > 0 ? ` · 已激活 ${b.sets.join(' / ')}` : '';
+  fitFont(g, `已锻兵符 (${state.craftedEquips.length}/6)${setStr}`, 11.5, eqBox.w - 16, 'bold');
+  g.fillText(`已锻兵符 (${state.craftedEquips.length}/6)${setStr}`, eqBox.x + 8, eqBox.y + 15);
+
+  if (state.craftedEquips.length === 0) {
+    g.fillStyle = PALETTE.inkSoft;
+    fitFont(g, '暂未锻造兵符（击败精英或进挑战门收集材料）', 10.5, eqBox.w - 16, 'normal');
+    g.fillText('暂未锻造兵符（击败精英或进挑战门收集材料）', eqBox.x + 8, eqBox.y + 41);
+  } else {
+    const eqNames = state.craftedEquips.map((id) => EQUIPMENTS[id].name).join(' · ');
+    g.fillStyle = PALETTE.coralDark;
+    drawTextBlock(g, eqNames, eqBox.x + 8, eqBox.y + 42, eqBox.w - 16, {
+      size: 11,
+      weight: '600',
+      lineHeight: 15,
+      anchor: 'middle',
+    });
+  }
+
+  // 3. 已叠战技强化牌（双列整洁列表）
+  const cardsTop = eqBox.y + eqBox.h + 8;
+  const cardsH = Math.max(88, area.y + area.h - cardsTop);
+  const cardsBox: Rect = { x: area.x, y: cardsTop, w: area.w, h: cardsH };
+  drawToyCard(g, cardsBox, PALETTE.creamSoft, PALETTE.woodLight, 9, 1);
+
+  const totalStacks = b.cards.reduce((sum, c) => sum + c.stacks, 0);
+  g.fillStyle = PALETTE.ink;
+  g.textAlign = 'left';
+  fitFont(g, `已选战技强化（${b.cards.length}种 · 共${totalStacks}层）`, 11.5, cardsBox.w - 16, 'bold');
+  g.fillText(`已选战技强化（${b.cards.length}种 · 共${totalStacks}层）`, cardsBox.x + 8, cardsBox.y + 16);
+
+  if (b.cards.length === 0) {
+    g.fillStyle = PALETTE.inkSoft;
+    g.textAlign = 'center';
+    fitFont(g, '英雄升至 Lv.2 起解锁战技三选一构筑', 11.5, cardsBox.w - 20, '600');
+    g.fillText('英雄升至 Lv.2 起解锁战技三选一构筑', cardsBox.x + cardsBox.w * 0.5, cardsBox.y + cardsBox.h * 0.56);
+    return;
+  }
+
+  const cols = 2;
+  const rowH = 26;
+  const maxRows = Math.max(1, Math.floor((cardsBox.h - 32) / rowH));
+  const maxShown = maxRows * cols;
+  const shown = b.cards.slice(0, maxShown);
+  const cellW = (cardsBox.w - 20) / cols;
+
+  shown.forEach((c, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const rx = cardsBox.x + 8 + col * (cellW + 4);
+    const ry = cardsBox.y + 28 + row * rowH;
+
+    g.fillStyle = PALETTE.cream;
+    g.strokeStyle = PALETTE.canvasDeep;
+    g.lineWidth = 1;
+    roundRectPath(g, rx, ry, cellW - 2, rowH - 4, 6);
+    g.fill();
+    g.stroke();
+
+    // 彩色小标签点
+    g.fillStyle = c.accent;
+    roundRectPath(g, rx + 4, ry + 4, 4, rowH - 12, 2);
+    g.fill();
+
+    g.fillStyle = PALETTE.ink;
+    g.textAlign = 'left';
+    fitFont(g, c.name, 10.5, cellW - 44, '600');
+    g.fillText(c.name, rx + 12, ry + (rowH - 4) * 0.52);
+
+    g.fillStyle = PALETTE.coralDark;
+    g.textAlign = 'right';
+    fitFont(g, `×${c.stacks}`, 10.5, 28, 'bold');
+    g.fillText(`×${c.stacks}`, rx + cellW - 7, ry + (rowH - 4) * 0.52);
+  });
+
+  if (b.cards.length > maxShown) {
+    g.fillStyle = PALETTE.inkSoft;
+    g.textAlign = 'right';
+    fitFont(g, `另有 +${b.cards.length - maxShown} 项`, 10, 88, '600');
+    g.fillText(`另有 +${b.cards.length - maxShown} 项`, cardsBox.x + cardsBox.w - 8, cardsBox.y + 16);
+  }
+}
+
 function renderSettlementModal(
   g: CanvasRenderingContext2D,
   state: RuntimeState,
@@ -2383,13 +2625,15 @@ function renderSettlementModal(
 
   const st = state.settlement;
   const won = state.phase === 'won';
-  const card: Rect = { x: 22, y: L.hudTop + 60, w: L.W - 44, h: 356 };
+  const cardH = Math.min(448, L.safeBottom - L.hudTop - 20);
+  const cardY = Math.max(L.hudTop + 12, Math.round((L.hudTop + L.safeBottom - cardH) * 0.5));
+  const card: Rect = { x: 20, y: cardY, w: L.W - 40, h: cardH };
   drawToyCard(g, card, PALETTE.cream, won ? PALETTE.goldDark : PALETTE.woodDark, 16, 6);
 
   g.fillStyle = won ? PALETTE.coralDark : PALETTE.woodDark;
   g.textAlign = 'center';
   fitFont(g, won ? '★ 蜀道大捷 · 雄关稳固 ★' : '城门失守 · 重整旗鼓', 20, card.w - 24, 'bold');
-  g.fillText(won ? '★ 蜀道大捷 · 雄关稳固 ★' : '城门失守 · 重整旗鼓', L.W * 0.5, card.y + 36);
+  g.fillText(won ? '★ 蜀道大捷 · 雄关稳固 ★' : '城门失守 · 重整旗鼓', L.W * 0.5, card.y + 32);
 
   if (st) {
     const lines = [
@@ -2400,14 +2644,81 @@ function renderSettlementModal(
     g.fillStyle = PALETTE.ink;
     lines.forEach((ln, idx) => {
       fitFont(g, ln, 12.5, card.w - 30, idx === 2 ? 'bold' : '600');
-      g.fillText(ln, L.W * 0.5, card.y + 84 + idx * 30);
+      g.fillText(ln, L.W * 0.5, card.y + 68 + idx * 26);
     });
 
+    // 单局战报亮点：出战流派 + 输出占比条 + 本局 MVP
+    const reportBox: Rect = { x: card.x + 14, y: card.y + 144, w: card.w - 28, h: 102 };
+    drawToyCard(g, reportBox, PALETTE.creamSoft, PALETTE.woodLight, 10, 1);
+
+    const hDef = HEROES[st.heroId];
+    const pDef = st.promotion ? hDef.promotions.find((p) => p.id === st.promotion) : null;
+    const heroTitle = pDef ? pDef.name : hDef.name;
+
+    const slices: Array<{ name: string; dmg: number; color: string }> = [
+      { name: '英雄', dmg: st.heroDamage, color: PALETTE.coral },
+    ];
+    for (const tid of TOWER_ORDER) {
+      const val = st.towerDamage[tid as TowerId] || 0;
+      if (val > 0) {
+        slices.push({ name: TOWERS[tid].shortName, dmg: val, color: TOWERS[tid].accent });
+      }
+    }
+    const totalDmg = slices.reduce((sum, s) => sum + s.dmg, 0);
+    slices.sort((a, b) => b.dmg - a.dmg);
+    const mvp = slices[0];
+    const mvpPct = totalDmg > 0 ? Math.round((mvp.dmg / totalDmg) * 100) : 0;
+
+    g.fillStyle = PALETTE.ink;
+    g.textAlign = 'left';
+    const refineStr = st.refineLevel > 0 ? ` · 精锻+${st.refineLevel}` : '';
+    fitFont(g, `出战：Lv.${st.heroLevel} ${heroTitle}${refineStr}`, 11.5, reportBox.w - 16, 'bold');
+    g.fillText(`出战：Lv.${st.heroLevel} ${heroTitle}${refineStr}`, reportBox.x + 10, reportBox.y + 18);
+
+    g.fillStyle = PALETTE.coralDark;
+    const mvpLine =
+      totalDmg > 0
+        ? `★ 输出MVP：${mvp.name}（${formatAmount(mvp.dmg)} · 占${mvpPct}%）`
+        : '★ 输出战报：本局尚未记录有效输出';
+    fitFont(g, mvpLine, 11.5, reportBox.w - 16, 'bold');
+    g.fillText(mvpLine, reportBox.x + 10, reportBox.y + 38);
+
+    // 堆叠伤害占比横条
+    const bar: Rect = { x: reportBox.x + 10, y: reportBox.y + 54, w: reportBox.w - 20, h: 14 };
+    g.fillStyle = PALETTE.canvasDeep;
+    roundRectPath(g, bar.x, bar.y, bar.w, bar.h, 6);
+    g.fill();
+
+    if (totalDmg > 0) {
+      g.save();
+      roundRectPath(g, bar.x, bar.y, bar.w, bar.h, 6);
+      g.clip();
+      let cursorX = bar.x;
+      for (const sl of slices) {
+        const segW = (sl.dmg / totalDmg) * bar.w;
+        if (segW < 0.8) continue;
+        g.fillStyle = sl.color;
+        g.fillRect(cursorX, bar.y, segW + 0.5, bar.h);
+        cursorX += segW;
+      }
+      g.restore();
+
+      const topLegend = slices
+        .slice(0, 4)
+        .map((s) => `${s.name}${Math.round((s.dmg / totalDmg) * 100)}%`)
+        .join(' · ');
+      g.fillStyle = PALETTE.woodDark;
+      g.textAlign = 'left';
+      fitFont(g, topLegend, 10.5, reportBox.w - 20, '600');
+      g.fillText(topLegend, reportBox.x + 10, reportBox.y + 84);
+    }
+
+    const btnBaseY = card.y + card.h - (st.doubled ? 104 : 156);
     if (!st.doubled) {
       drawToyButton(
         g,
         hits,
-        { x: card.x + 24, y: card.y + 186, w: card.w - 48, h: 46 },
+        { x: card.x + 24, y: btnBaseY, w: card.w - 48, h: 44 },
         `双倍领取功勋 (+${st.meritEarned})`,
         'double_merit_ad',
         {
@@ -2418,12 +2729,30 @@ function renderSettlementModal(
         },
       );
     }
+
+    drawToyButton(
+      g,
+      hits,
+      { x: card.x + 24, y: card.y + card.h - 100, w: card.w - 48, h: 44 },
+      '再来一局',
+      'restart_match',
+      { fill: PALETTE.coral, fontSize: 15 },
+    );
+    drawToyButton(
+      g,
+      hits,
+      { x: card.x + 24, y: card.y + card.h - 48, w: card.w - 48, h: 38 },
+      '返回主城养成',
+      'back_to_title',
+      { fill: PALETTE.canvas, textColor: PALETTE.ink, fontSize: 13 },
+    );
+    return;
   }
 
   drawToyButton(
     g,
     hits,
-    { x: card.x + 24, y: card.y + 246, w: card.w - 48, h: 46 },
+    { x: card.x + 24, y: card.y + card.h - 100, w: card.w - 48, h: 44 },
     '再来一局',
     'restart_match',
     { fill: PALETTE.coral, fontSize: 15 },
@@ -2431,7 +2760,7 @@ function renderSettlementModal(
   drawToyButton(
     g,
     hits,
-    { x: card.x + 24, y: card.y + 300, w: card.w - 48, h: 40 },
+    { x: card.x + 24, y: card.y + card.h - 48, w: card.w - 48, h: 38 },
     '返回主城养成',
     'back_to_title',
     { fill: PALETTE.canvas, textColor: PALETTE.ink, fontSize: 13 },
