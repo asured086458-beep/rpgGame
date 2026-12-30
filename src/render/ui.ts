@@ -40,6 +40,7 @@ import {
   hasRealAds,
   MAX_FREE_SUMMONS,
 } from '../core/engine';
+import { getWaveIncome } from '../core/affairs';
 import { isFocused } from '../core/command';
 import { formatAmount } from '../core/feedback';
 import { LayoutMetrics, Rect } from '../core/layout';
@@ -65,6 +66,7 @@ import {
   resolveUnitAnimPose,
   roundRectPath,
 } from './characters';
+import { affairsPanelRect, drawTauntFlag, drawWallAffairs, renderAffairsPanel } from './affairs';
 import { drawCommandTip, drawFocusMark, drawLoot, getOfferedEnemy } from './command';
 import { describeGuide, drawGuide, guideBubbleRect, guideSkipRect } from './guide';
 import {
@@ -290,11 +292,11 @@ export function renderFullGame(
     const th = 12 + lineCount * 16;
     // Windows fill the middle of the screen, so there the toast moves to the bottom edge
     const inWindow = state.phase === 'playing' && state.battleModal !== 'none';
-    const ty = inWindow
-      ? L.safeBottom - th
-      : state.phase === 'playing'
-        ? L.gateY + 9 - th * 0.5
-        : L.hudTop + 4;
+    let ty = L.hudTop + 4;
+    if (inWindow) ty = L.safeBottom - th;
+    // The panel of the wall covers the usual place, and is often opened again right after a purchase
+    else if (state.phase === 'playing' && state.pickPanel === 'affairs') ty = affairsPanelRect(state, L).y - th - 4;
+    else if (state.phase === 'playing') ty = L.gateY + 9 - th * 0.5;
     const box: Rect = { x: (L.W - tw) * 0.5, y: ty, w: tw, h: th };
     drawToyCard(g, box, PALETTE.woodDark, PALETTE.gold, 14, 2);
     g.fillStyle = PALETTE.creamSoft;
@@ -1106,11 +1108,12 @@ function renderBattleScreen(
   g.fillText(`城门 ${state.gateHp}/${state.gateMaxHp}`, gateBar.x + gateBar.w * 0.5, gateBar.y + 8.5);
 
   // 军饷与预计利息
-  const interest = computeExpectedInterest(state);
+  const grain = getWaveIncome(state);
+  const goldText = `${state.gold}金 (+${computeExpectedInterest(state)}息${grain > 0 ? `+${grain}粮` : ''})`;
   g.fillStyle = PALETTE.ink;
   g.textAlign = 'right';
-  fitFont(g, `${state.gold}金 (+${interest}息)`, 12, 124, 'bold');
-  g.fillText(`${state.gold}金 (+${interest}息)`, hudCard.x + hudCard.w - 10, hudCard.y + 15);
+  fitFont(g, goldText, 12, 130, 'bold');
+  g.fillText(goldText, hudCard.x + hudCard.w - 8, hudCard.y + 15);
 
   // Row 2: 英雄等级经验条 + 觉醒标签 + 构筑直达 + 灵兽光环（整行可点击查看当前构筑）
   const hero = state.hero;
@@ -1385,6 +1388,7 @@ function renderBattleScreen(
 
     g.save();
     g.translate(e.x, e.y + pose.offsetY + flyBob);
+    if (e.taunted) drawTauntFlag(g, sz, nowSec + e.wobble);
     drawCharacterSlot(g, slotKey, sz, sprites[slotKey] || null, {
       hurtFlash: e.hurtFlash,
       archetype: e.archetype,
@@ -1572,6 +1576,7 @@ function renderBattleScreen(
 
   // 8. 蜀道雄关城墙横梁
   drawWallScene(g, L, state.wave);
+  drawWallAffairs(g, state, L, hits);
 
   // 9. 专属 3D 实体物品弹道、命中爆散/刀气特效、闪电链与粒子
   for (const eff of state.effects) {
@@ -1691,7 +1696,8 @@ function renderBattleScreen(
   );
 
   if (state.pickPanel !== 'none' && !state.guide && !draggingTower) {
-    renderPickPanel(g, state, L, hits, sprites);
+    if (state.pickPanel === 'affairs') renderAffairsPanel(g, state, L, hits);
+    else renderPickPanel(g, state, L, hits, sprites);
   }
 
   // 拖拽中的塔浮影
@@ -2553,6 +2559,7 @@ function renderSettlementModal(
     const slices: Array<{ name: string; dmg: number; color: string }> = [
       { name: '英雄', dmg: st.heroDamage, color: PALETTE.coral },
     ];
+    if (st.bowDamage > 0) slices.push({ name: '床弩', dmg: st.bowDamage, color: PALETTE.slateDark });
     for (const tid of TOWER_ORDER) {
       const val = st.towerDamage[tid as TowerId] || 0;
       if (val > 0) {

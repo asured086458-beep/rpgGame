@@ -14,6 +14,7 @@ import {
 import { LayoutMetrics } from '../src/core/layout';
 import { getDailyPlan } from '../src/core/match';
 import { BattleModal, GuideStep, RuntimeState, TitleModal } from '../src/core/state';
+import { affairsPanelRect } from '../src/render/affairs';
 import { describeGuide } from '../src/render/guide';
 import { wrapText } from '../src/render/text';
 import { renderFullGame } from '../src/render/ui';
@@ -331,6 +332,97 @@ describe('界面文字', () => {
       for (const m of Object.keys(state.materials) as Array<keyof typeof state.materials>) state.materials[m] = 12;
       report('可以锻造', state);
     });
+  });
+
+  it('城头军务：按钮、提示、面板的各种状态和战报里的床弩', () => {
+    onEveryScreen((L, report) => {
+      const state = createMatch(L);
+      const gates = L.laneCenters.map((x) => ({ left: x - 18, right: x + 18 }));
+      expect(L.btnAffairs.x).toBeGreaterThan(gates[1].right);
+      expect(L.btnAffairs.x + L.btnAffairs.w).toBeLessThan(gates[2].left);
+      for (const wave of [2, 9, 14, 15]) {
+        state.wave = wave;
+        for (const [gold, level] of [
+          [0, 0],
+          [1234, 0],
+          [99999, 3],
+          [99999, 9],
+        ]) {
+          state.gold = gold;
+          state.affairs.levels = {
+            farm: Math.min(level, 4),
+            taunt: Math.min(level, 5),
+            bow: Math.min(level, 3),
+            wall: Math.min(level, 4),
+          };
+          state.affairs.bowCds = Array.from({ length: Math.min(level, 3) }, () => 0);
+          for (const tauntNext of [false, true]) {
+            state.affairs.tauntNext = tauntNext;
+            for (const pickPanel of ['none', 'affairs'] as const) {
+              state.pickPanel = pickPanel;
+              for (const active of [false, true]) {
+                Object.assign(state.challenge, { active, timer: 19.9 });
+                state.hero.inChallenge = active;
+                report(`军务 第${wave}波 ${gold}金 ${level}级 ${tauntNext} ${pickPanel} 单挑${active}`, state);
+              }
+            }
+          }
+        }
+      }
+      const end = createMatch(L);
+      end.damageStats.hero = 1234567;
+      end.damageStats.bows = 234567;
+      TOWER_ORDER.forEach((id) => {
+        end.damageStats.towers[id] = 345678;
+      });
+      concludeMatch(end, true);
+      report('结算 床弩', end);
+    });
+  });
+
+  it('办完一件马上再打开面板，提示条不会盖住面板', () => {
+    for (const [w, h] of SCREENS) {
+      const L = createLayout(w, h);
+      const state = createMatch(L);
+      Object.assign(state, { wave: 5, gold: 300, battleModal: 'none', pickPanel: 'affairs' });
+      for (const active of [false, true]) {
+        state.challenge.active = active;
+        Object.assign(state, { toastText: '战书已下：第5波多来 8 敌，一个不漏才有军粮', toastTimer: 2 });
+        // The audit cannot judge a toast, which lies over parts of the road, so only its place counts
+        let toastY = -1;
+        const g = new Proxy(createLayoutAudit(L.W, L.H).g as unknown as Record<string, unknown>, {
+          get: (target, key: string) =>
+            key === 'fillText'
+              ? (text: string, _x: number, y: number) => {
+                  if (text.startsWith('战书已下：')) toastY = y;
+                }
+              : target[key],
+          set: (target, key: string, value) => {
+            target[key] = value;
+            return true;
+          },
+        }) as unknown as CanvasRenderingContext2D;
+        renderFullGame(g, { width: L.cssW, height: L.cssH } as HTMLCanvasElement, state, L, {}, 1.2);
+        expect(toastY).toBeGreaterThan(L.battleTop);
+        expect(toastY + 8).toBeLessThan(affairsPanelRect(state, L).y);
+      }
+    }
+  });
+
+  it('首次提示只在能花钱的备战时出现', () => {
+    const L = createLayout();
+    const state = createMatch(L);
+    const shown = () => audit(state, L).texts.some((t) => t.includes('屯田换长期收入'));
+    Object.assign(state, { wave: 3, gold: 100, battleModal: 'none' });
+    expect(shown()).toBe(true);
+    state.gold = 5;
+    expect(shown()).toBe(false);
+    state.gold = 100;
+    state.challenge.active = true;
+    expect(shown()).toBe(false);
+    state.challenge.active = false;
+    state.save.tipsSeen = ['affairs'];
+    expect(shown()).toBe(false);
   });
 
   it('最终首领的血条和每一段', () => {

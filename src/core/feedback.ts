@@ -22,6 +22,11 @@ const MERGE_WINDOW = 0.32;
 const MAX_DAMAGE_NUMBERS = 24;
 const MAX_CORPSES = 20;
 
+export function showToast(state: RuntimeState, text: string): void {
+  state.toastText = text;
+  state.toastTimer = 2.2;
+}
+
 /** 12345 -> "1.2万", so late-game numbers stay as narrow as early ones. */
 export function formatAmount(n: number): string {
   if (n < 10000) return String(Math.round(n));

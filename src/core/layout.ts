@@ -55,6 +55,8 @@ export interface LayoutMetrics {
   forgeBox: Rect;
   btnForgeCraft: Rect;
   btnDrum: Rect;
+  /** On the city wall, between the gates of the middle and the right road. */
+  btnAffairs: Rect;
   dockTop: number;
   btnSummon: Rect;
   btnOrder: Rect;
@@ -170,6 +172,7 @@ export function createEmptyLayout(): LayoutMetrics {
     forgeBox: z,
     btnForgeCraft: z,
     btnDrum: z,
+    btnAffairs: z,
     dockTop: 744,
     btnSummon: z,
     btnOrder: z,
@@ -286,6 +289,7 @@ export function computeLayoutMetrics(canvas: HTMLCanvasElement, L: LayoutMetrics
     marginX + slotW * 2 + laneW * 1.5,
     marginX + slotW * 3 + laneW * 2.5,
   ];
+  L.btnAffairs = { x: (L.laneCenters[1] + L.laneCenters[2]) * 0.5 - 34, y: L.gateY - 6, w: 68, h: 26 };
 
   // 3 行固定塔位在 spawnY 与 heroY 之间均匀分布
   const towerZoneTop = L.spawnY + 26;

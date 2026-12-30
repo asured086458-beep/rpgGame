@@ -17,6 +17,7 @@ import {
 } from './config/progression';
 import { TOWER_ORDER } from './config/towers';
 import { ORDEALS } from './config/waves';
+import { doAffair } from './core/affairs';
 import { collectLoot, findTappedEnemy, focusEnemy } from './core/command';
 import {
   abandonMatch,
@@ -66,6 +67,7 @@ import { friendRankRect } from './render/panels';
 import { renderFullGame, renderLoadingScreen } from './render/ui';
 import { UiActionTarget } from './render/widgets';
 import {
+  AffairId,
   DuelModeId,
   EquipId,
   HeroId,
@@ -528,6 +530,9 @@ const NOTICE_MS = 2500;
         break;
       case 'refine_tower':
         if (refineTowers(state, payload as TowerId, L)) state.pickPanel = 'none';
+        break;
+      case 'do_affair':
+        if (doAffair(state, payload as AffairId)) state.pickPanel = 'none';
         break;
       case 'beat_drums':
         beatDrums(state, L);

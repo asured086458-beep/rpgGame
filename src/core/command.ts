@@ -38,7 +38,7 @@ export function isFocused(state: RuntimeState, enemy: EnemyUnit): boolean {
   return state.focusTimer > 0 && state.focusUid === enemy.uid;
 }
 
-function markTipSeen(state: RuntimeState, tip: TipId): void {
+export function markTipSeen(state: RuntimeState, tip: TipId): void {
   if (state.save.tipsSeen.includes(tip)) return;
   state.save.tipsSeen = [...state.save.tipsSeen, tip];
   persistSaveData(state.save);
@@ -116,6 +116,8 @@ export function noteKill(state: RuntimeState, enemy: EnemyUnit, L: LayoutMetrics
     state.focusTimer = 0;
     state.focusCd = Math.min(state.focusCd, FOCUS_COOLDOWN_AFTER_KILL);
   }
+  // Those who answered a war letter are paid for in grain
+  if (enemy.taunted) return;
   if (enemy.archetype === 'mini' || (!enemy.isElite && state.kills % KILLS_PER_BAG !== 0)) return;
   if (state.loot.length >= MAX_BAGS) collectBag(state, 0, BAG_LATE_SHARE);
   state.loot.push({

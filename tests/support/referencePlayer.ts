@@ -29,12 +29,14 @@ import {
   triggerHeroUltimate,
   updateSimulation,
 } from '../../src/core/engine';
+import { AFFAIR_ORDER } from '../../src/config/affairs';
+import { areAffairsOpen, doAffair, getAffairBlock, getAffairCost } from '../../src/core/affairs';
 import { collectLoot, findFrontEnemy, focusEnemy } from '../../src/core/command';
 import { computeLayoutMetrics, createEmptyLayout, LayoutMetrics } from '../../src/core/layout';
 import { rollLineup } from '../../src/core/match';
 import { random, randomItem, RandomSource } from '../../src/core/rng';
 import { DailyPlan, RuntimeState } from '../../src/core/state';
-import { DuelModeId, HeroId, SaveData, TowerId } from '../../src/types';
+import { AffairId, DuelModeId, HeroId, SaveData, TowerId } from '../../src/types';
 
 /**
  * The yardstick for all balance numbers: someone who knows the rules, does one thing every 0.8
@@ -72,8 +74,10 @@ export interface MatchOptions {
   maxSeconds?: number;
   /** Difficulty of all duels; the ordinary one by default. */
   duelMode?: DuelModeId;
-  /** Never marks an enemy, picks up a purse or calls a wave early, like someone who missed it. */
+  /** Never marks an enemy, picks up a purse, calls a wave early or goes up the wall, like someone who missed it. */
   passive?: boolean;
+  /** Business on the wall the player knows about; all of it by default. */
+  affairs?: AffairId[];
 }
 
 export interface MatchResult {
@@ -90,6 +94,8 @@ export interface MatchResult {
   gateLeft: number;
   merit: number;
   duelsWon: number;
+  /** War letters spoiled by an enemy that got through; those won are in state.affairs. */
+  tauntsLost: number;
   /** Length of every duel that was decided. */
   duelSeconds: number[];
   /** Time the final boss was on the field. */
@@ -152,9 +158,37 @@ function command(state: RuntimeState, L: LayoutMetrics): boolean {
   return state.loot.length > 0 && collectLoot(state, state.loot[0].x, state.loot[0].y) > 0;
 }
 
+/** Last wave whose grain still pays for a farm several times over. */
+const LAST_FARM_WAVE = 8;
+
+/**
+ * Business on the wall: masonry for a damaged gate, farms while they are worth it, war letters
+ * while the gate holds, and crossbows once the towers have no room or cost more.
+ */
+function manageWall(state: RuntimeState, options: MatchOptions): boolean {
+  if (options.passive || !areAffairsOpen(state)) return false;
+  const gate = state.gateHp / state.gateMaxHp;
+  const towers = state.towers.filter((t) => t !== null).length;
+  const wanted: Record<AffairId, boolean> = {
+    wall: gate < 0.5,
+    farm: state.wave <= LAST_FARM_WAVE && towers >= 4,
+    taunt: gate > 0.75 && state.subPhase === 'prep' && !state.affairs.tauntNext,
+    bow: getAffairCost(state, 'bow') < Math.min(getCurrentSummonCost(state), getRefineCost(state)),
+  };
+  for (const id of options.affairs || AFFAIR_ORDER) {
+    if (!wanted[id] || getAffairBlock(state, id) !== null || state.gold < getAffairCost(state, id)) continue;
+    return doAffair(state, id);
+  }
+  return false;
+}
+
 /** Does one thing; returns false if there was nothing to do. */
 function act(state: RuntimeState, L: LayoutMetrics, player: RandomSource, options: MatchOptions): boolean {
-  return spend(state, L, player, options.duelMode || 'normal') || (!options.passive && command(state, L));
+  return (
+    manageWall(state, options) ||
+    spend(state, L, player, options.duelMode || 'normal') ||
+    (!options.passive && command(state, L))
+  );
 }
 
 /** Everything that needs gold, energy or materials, in the order of its worth. */
@@ -247,6 +281,8 @@ export function playMatch(options: MatchOptions): MatchResult {
   let bossSeconds = 0;
   let turns = 0;
   let idleTurns = 0;
+  let tauntsLost = 0;
+  let spoiledWave = 0;
   let duelStart = -1;
   /** null while no hit is charged; otherwise whether the player will react to it. */
   let willDodge: boolean | null = null;
@@ -265,6 +301,10 @@ export function playMatch(options: MatchOptions): MatchResult {
     }
 
     const { challenge } = state;
+    if (state.affairs.taunt === 'failed' && spoiledWave !== state.wave) {
+      spoiledWave = state.wave;
+      tauntsLost++;
+    }
     if (challenge.active && duelStart < 0) duelStart = state.elapsed;
     if (!challenge.active && duelStart >= 0) {
       duelSeconds.push(state.elapsed - duelStart);
@@ -296,6 +336,7 @@ export function playMatch(options: MatchOptions): MatchResult {
     gateLeft: state.gateHp / state.gateMaxHp,
     merit: state.save.merit - meritBefore,
     duelsWon: state.challengesWon,
+    tauntsLost,
     duelSeconds,
     bossSeconds,
     topStar,

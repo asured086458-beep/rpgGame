@@ -52,6 +52,16 @@ import {
   TowerId,
 } from '../types';
 import {
+  callTauntedEnemies,
+  createAffairs,
+  doAffair,
+  failTaunt,
+  getAffairBlock,
+  getAffairCost,
+  settleAffairs,
+  updateBows,
+} from './affairs';
+import {
   collectLoot,
   findFrontEnemy,
   FOCUS_BONUS,
@@ -67,6 +77,7 @@ import {
   addSkyBolt,
   HURT_FLASH_REST,
   HURT_FLASH_TIME,
+  showToast,
   showWaveBanner,
   startUltFx,
   triggerHitStop,
@@ -240,14 +251,12 @@ export function autoPauseMatch(state: RuntimeState): void {
   openBattleModal(state, 'pause');
 }
 
-export function showToast(state: RuntimeState, text: string): void {
-  state.toastText = text;
-  state.toastTimer = 2.2;
-}
+export { showToast };
 
 function createEmptyDamageStats(): MatchDamageStats {
   return {
     hero: 0,
+    bows: 0,
     towers: {
       arrow: 0,
       cannon: 0,
@@ -262,6 +271,7 @@ function createEmptyDamageStats(): MatchDamageStats {
 function recordMatchDamage(state: RuntimeState, source: DamageSource, amount: number): void {
   if (amount <= 0) return;
   if (source === 'hero') state.damageStats.hero += amount;
+  else if (source === 'bows') state.damageStats.bows += amount;
   else state.damageStats.towers[source] += amount;
 }
 
@@ -655,6 +665,7 @@ export function createRuntimeState(rules: GameRules, L: LayoutMetrics): RuntimeS
     focusTimer: 0,
     focusCd: 0,
     loot: [],
+    affairs: createAffairs(),
     ordeals: [],
     daily: null,
     refineLevels: createRefineLevels(),
@@ -1002,6 +1013,7 @@ export function startNewMatch(
   state.drumTimer = 0;
   state.drumCd = 0;
   resetCommands(state);
+  state.affairs = createAffairs();
   state.refineLevels = createRefineLevels();
   state.refineLevel = 0;
   state.gateLosses = {};
@@ -1791,6 +1803,7 @@ export function beginWaveCombat(state: RuntimeState, early = false, L?: LayoutMe
       delayCursor += g.archetype === 'boss' ? 1.4 : g.archetype === 'elite' ? 1.15 : 0.72;
     }
   }
+  callTauntedEnemies(state, waveDef, queue, hpMult, atkMult, speedMult);
 
   state.spawnQueue = queue;
   state.spawnClock = 0;
@@ -2170,7 +2183,8 @@ function spawnEnemyFromItem(state: RuntimeState, item: SpawnQueueItem, L: Layout
     attackAnimTimer: 0,
     blockedByHero: false,
     blockedBySoldierId: null,
-    rewardGold: b.gold,
+    taunted: item.taunted,
+    rewardGold: item.taunted ? 0 : b.gold,
     rewardExp: b.exp + Math.floor(state.wave * 1.4),
     boss: item.archetype === 'boss' ? { phase: 1, lock: 0, cast: 0, skillCd: 0, age: 0 } : undefined,
   });
@@ -2225,7 +2239,9 @@ function spawnMini(state: RuntimeState, source: EnemyUnit, lane: number, x: numb
     attackAnimTimer: 0,
     blockedByHero: false,
     blockedBySoldierId: null,
-    rewardGold: 2,
+    // A split enemy that a war letter called stays part of that letter
+    taunted: source.taunted,
+    rewardGold: source.taunted ? 0 : 2,
     rewardExp: 4,
   });
 }
@@ -2689,7 +2705,7 @@ function handleEnemyDeath(
       PALETTE.coralDark,
       12,
     );
-  } else if (enemy.archetype !== 'mini' && random(state) < 0.095) {
+  } else if (enemy.archetype !== 'mini' && !enemy.taunted && random(state) < 0.095) {
     const mat = randomItem(state, random(state) < 0.22 ? RARE_MATERIALS : COMMON_MATERIALS);
     const label = isForgeFinished(state) ? `+${getMaterialGold(mat)}金` : `+${MATERIALS[mat].name}`;
     gainMaterial(state, mat);
@@ -2813,6 +2829,7 @@ function finishWaveAndSettleInterest(
   const interest = computeExpectedInterest(state);
   const waveGold = waveDef.rewardGold;
   state.gold += waveGold + interest;
+  const grain = settleAffairs(state);
 
   // 波末城门修复（裂石盾 + 玄龟神兽）
   let gateHeal = hasEquip(state, 'lieshi_shield') ? 6 : 0;
@@ -2849,7 +2866,8 @@ function finishWaveAndSettleInterest(
 
   // A floating number would fade over the hero before anyone has read it. News that has just
   // appeared, e.g. materials from the last elite, stays in front of the summary.
-  const summary = `第${state.wave}波肃清！赏金 +${waveGold} · 利息 +${interest}`;
+  const grainText = grain.income > 0 ? ` · 军粮 +${grain.income}` : '';
+  const summary = `第${state.wave}波肃清！${grain.won ? '战书得胜！' : ''}赏金 +${waveGold} · 利息 +${interest}${grainText}`;
   showToast(state, state.toastTimer > 1.2 ? `${state.toastText} ${summary}` : summary);
   state.wave += 1;
   state.subPhase = 'prep';
@@ -2966,6 +2984,7 @@ export function concludeMatch(
     heroLevel: state.hero.level,
     refineLevel: state.refineLevel,
     heroDamage: Math.round(state.damageStats.hero),
+    bowDamage: Math.round(state.damageStats.bows),
     towerDamage: {
       arrow: Math.round(state.damageStats.towers.arrow),
       cannon: Math.round(state.damageStats.towers.cannon),
@@ -3146,6 +3165,9 @@ function stepCombat(
 
   // 3. 更新 6 类防御塔与兵营卫兵
   updateTowersAndSoldiers(state, dt, L);
+  for (const { target, damage } of updateBows(state, dt, L)) {
+    applyDamageToEnemy(state, target, damage, 'true', L, false, false, 1, 0, true, 'bows');
+  }
 
   // 4. 更新飞行弹道与地面持续效果（毒滩/余震）
   updateProjectiles(state, dt, L);
@@ -5065,6 +5087,7 @@ function updateEnemies(
       } else {
         const gateDmg = e.isElite ? 12 : e.archetype === 'mini' ? 2 : 5;
         state.enemies.splice(i, 1);
+        if (e.taunted) failTaunt(state);
         damageCityGate(state, gateDmg, getLeakKind(e), L, emitPhase);
       }
     }
@@ -5073,6 +5096,7 @@ function updateEnemies(
 
 /** Kind of an enemy that got through, for the advice after a defeat (see match.ts). */
 function getLeakKind(e: EnemyUnit): string {
+  if (e.taunted) return 'taunted';
   if (e.isElite) return 'elite';
   if (e.isFlying) return 'flying';
   if (e.affixes.includes('phys_immune')) return 'phys_immune';
@@ -5194,6 +5218,22 @@ export function runAutoplayStep(state: RuntimeState, L: LayoutMetrics): void {
   if (state.loot.length > 0) collectLoot(state, state.loot[0].x, state.loot[0].y);
   const front = findFrontEnemy(state);
   if (front) focusEnemy(state, front);
+
+  // 2.5 The wall: repair a weak gate, farm early, send letters while safe, crossbows once the board is full
+  const gateRatio = state.gateHp / Math.max(1, state.gateMaxHp);
+  const boardFull = state.towers.every((t) => t !== null);
+  for (const id of ['wall', 'farm', 'bow', 'taunt'] as const) {
+    const wanted =
+      id === 'wall'
+        ? gateRatio < 0.5
+        : id === 'farm'
+          ? state.wave <= 7
+          : id === 'bow'
+            ? boardFull
+            : gateRatio > 0.7 && state.subPhase === 'prep' && !state.affairs.tauntNext;
+    if (!wanted || getAffairBlock(state, id) || state.gold < getAffairCost(state, id)) continue;
+    if (doAffair(state, id)) return;
+  }
 
   // 3. 召唤新防御塔
   const hasEmpty = state.towers.some((t) => t === null);

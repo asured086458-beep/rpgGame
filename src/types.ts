@@ -291,7 +291,18 @@ export interface PlayerSettings {
   speedMult: 1 | 2;
 }
 
-export type TipId = 'focus' | 'loot';
+/** Things to do from the city wall; see config/affairs.ts. */
+export type AffairId = 'farm' | 'taunt' | 'bow' | 'wall';
+
+export interface AffairDef {
+  id: AffairId;
+  name: string;
+  maxLevel: number;
+  /** Price of each level; empty if it is free. */
+  costs: number[];
+}
+
+export type TipId = 'focus' | 'loot' | 'affairs';
 
 export interface SaveData {
   settings: PlayerSettings;

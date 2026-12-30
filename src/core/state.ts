@@ -1,4 +1,5 @@
 import {
+  AffairId,
   AffixId,
   DamageType,
   EnemySkin,
@@ -130,6 +131,8 @@ export interface EnemyUnit {
   rewardGold: number;
   rewardExp: number;
   boss?: BossFight;
+  /** Came because of a war letter: pays no gold, and must not reach the gate. */
+  taunted?: boolean;
 }
 
 export interface GroundHazard {
@@ -271,10 +274,12 @@ export interface Particle {
   life: number;
 }
 
-export type DamageSource = 'hero' | TowerId;
+export type DamageSource = 'hero' | 'bows' | TowerId;
 
 export interface MatchDamageStats {
   hero: number;
+  /** Crossbows on the city wall. */
+  bows: number;
   towers: Record<TowerId, number>;
 }
 
@@ -424,6 +429,19 @@ export interface SpawnQueueItem {
   hpMult: number;
   atkMult: number;
   speedMult: number;
+  taunted?: boolean;
+}
+
+/** Business on the city wall; see affairs.ts. */
+export interface AffairsState {
+  /** Farms, war letters won, crossbows and layers of masonry. */
+  levels: Record<AffairId, number>;
+  /** The next wave to start brings the enemies of a war letter. */
+  tauntNext: boolean;
+  /** How the letter of the running wave is going; one enemy that gets through spoils it. */
+  taunt: 'none' | 'fighting' | 'failed';
+  /** Seconds until each crossbow on the wall can shoot again. */
+  bowCds: number[];
 }
 
 export interface DragState {
@@ -475,6 +493,7 @@ export interface SettlementSummary {
   heroLevel: number;
   refineLevel: number;
   heroDamage: number;
+  bowDamage: number;
   towerDamage: Record<TowerId, number>;
 }
 
@@ -489,8 +508,8 @@ export interface RuntimeState {
   codexTower: TowerId;
   affixTab: 'affix' | 'tower' | 'build';
   arenaTab: 'daily' | 'ordeal' | 'rank';
-  /** Row of towers above the dock: choose the next summon or the tower type to refine. */
-  pickPanel: 'none' | 'order' | 'refine';
+  /** Panel above the dock: the next summon, the tower type to refine, or business on the wall. */
+  pickPanel: 'none' | 'order' | 'refine' | 'affairs';
   selectedTowerSlot: number | null;
   modalGuard: number;
   restartGuard: number;
@@ -537,6 +556,7 @@ export interface RuntimeState {
   focusCd: number;
   /** Purses lying on the roads. */
   loot: LootBag[];
+  affairs: AffairsState;
   /** Handicaps of this match. */
   ordeals: OrdealId[];
   /** Set while the daily match is played. */

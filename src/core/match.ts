@@ -75,6 +75,10 @@ const LOSS_ADVICE: Record<string, { reason: string; tip: string }> = {
     reason: '精英敌军漏得最多',
     tip: '精英进场后擂鼓强攻，再把英雄换到它那一路挡住，等大招满了就放。',
   },
+  taunted: {
+    reason: '战书引来的敌军漏得最多',
+    tip: '塔还压不住当前这波时先别下战书；带战旗的敌军用集火令优先打，漏一个就没有军粮。',
+  },
   fast: {
     reason: '疾行敌军漏得最多',
     tip: '冰塔能把疾行敌军减速近一半；英雄要提前换到它们冲来的那一路。',

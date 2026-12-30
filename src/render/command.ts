@@ -1,4 +1,5 @@
 import { PALETTE } from '../config/palette';
+import { areAffairsOpen, getAffairCost } from '../core/affairs';
 import { BAG_SECONDS, findFrontEnemy, FOCUS_SECONDS, isFocused } from '../core/command';
 import { LayoutMetrics, Rect } from '../core/layout';
 import { EnemyUnit, LootBag, RuntimeState } from '../core/state';
@@ -129,6 +130,7 @@ export function drawLoot(g: G, state: RuntimeState, nowSec: number): void {
 const TIPS: Record<TipId, string> = {
   focus: '点敌人：众塔集火，伤害 +25%',
   loot: '点钱袋：不捡只得一半金',
+  affairs: '城头军务：屯田换长期收入',
 };
 
 /** Points at an enemy or a purse until the player has tapped one for the first time. */
@@ -145,6 +147,19 @@ export function drawCommandTip(g: G, state: RuntimeState, L: LayoutMetrics, nowS
     // Once the enemy has walked in, so that the note has room above it
     const enemy = tipsSeen.includes('focus') ? null : getOfferedEnemy(state);
     if (enemy && enemy.y > L.spawnY + 44) at = enemy;
+  }
+  // The wall waits for a quiet moment in which the first farm can be paid
+  if (
+    !at &&
+    !tipsSeen.includes('affairs') &&
+    state.subPhase === 'prep' &&
+    !state.challenge.active &&
+    state.pickPanel === 'none' &&
+    areAffairsOpen(state) &&
+    state.gold >= getAffairCost(state, 'farm')
+  ) {
+    tip = 'affairs';
+    at = { x: L.btnAffairs.x + L.btnAffairs.w * 0.5, y: L.btnAffairs.y + L.btnAffairs.h * 0.5 };
   }
   if (!at) return;
   const w = 196;
